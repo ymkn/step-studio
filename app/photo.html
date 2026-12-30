@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>撮影モード — STEPビューア（cube）</title>
+    <link rel="stylesheet" href="photo/photo.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./photo/vendor/three.module.js",
+          "three/addons/": "./photo/vendor/addons/"
+        }
+      }
+    </script>
+    <script src="assets/occt-import-js.js"></script>
+  </head>
+  <body>
+    <header class="toolbar">
+      <div class="title">撮影モード</div>
+      <div class="tb-frame"><span class="tb-cap">視点</span><div class="tb-row"><div class="tb-group" role="group" aria-label="視点">
+        <button class="btn" data-view="iso" type="button" title="斜め" aria-label="斜め"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 20 7.5 12 12 4 7.5Z" fill="currentColor" fill-opacity=".28" stroke="none"/><path d="M4 7.5 12 12v9L4 16.5Z" fill="currentColor" fill-opacity=".08" stroke="none"/><path d="M20 7.5 12 12v9l8-4.5Z" fill="currentColor" fill-opacity=".17" stroke="none"/><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9Z"/><path d="M4 7.5 12 12l8-4.5"/><path d="M12 12v9"/></svg><span class="lbl">斜め</span></button>
+        <button class="btn" data-view="top" type="button" title="上面" aria-label="上面"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="1.5"/><circle cx="12" cy="12" r="2.3" fill="currentColor" stroke="none"/></svg><span class="lbl">上面</span></button>
+        <button class="btn" data-view="bottom" type="button" title="底面" aria-label="底面"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="1.5" stroke-dasharray="3.2 2.4"/><circle cx="12" cy="12" r="2.3"/></svg><span class="lbl">底面</span></button>
+        <button class="btn" data-view="front" type="button" title="正面" aria-label="正面"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3.5" width="14" height="13" rx="1.5"/><path d="M12 21.8v-3.2"/><path d="m9.9 20.2 2.1-2.1 2.1 2.1"/></svg><span class="lbl">正面</span></button>
+        <button class="btn" data-view="back" type="button" title="背面" aria-label="背面"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="7.5" width="14" height="13" rx="1.5"/><path d="M12 2v3.2"/><path d="m9.9 3.6 2.1 2.1 2.1-2.1"/></svg><span class="lbl">背面</span></button>
+        <button class="btn" data-view="left" type="button" title="左側面" aria-label="左側面"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7.5" y="5" width="13" height="14" rx="1.5"/><path d="M2.2 12h3.1"/><path d="m3.7 9.9 2.1 2.1-2.1 2.1"/></svg><span class="lbl">左側面</span></button>
+        <button class="btn" data-view="right" type="button" title="右側面" aria-label="右側面"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="13" height="14" rx="1.5"/><path d="M21.8 12h-3.1"/><path d="m20.3 9.9-2.1 2.1 2.1 2.1"/></svg><span class="lbl">右側面</span></button>
+        <button class="btn" data-view="fit" type="button" title="全体表示" aria-label="全体表示"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9"/><path d="M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9"/><path d="M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15"/><path d="M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/></svg><span class="lbl">全体表示</span></button>
+      </div></div></div>
+      <div class="spacer"></div>
+    </header>
+
+    <div class="stage-wrap">
+      <div class="stage" id="stage">
+        <canvas id="gl"></canvas>
+        <div class="mode-bar" role="group" aria-label="モード切替">
+          <a class="btn" id="mode-rotate" href="index.html" title="検査モード" aria-label="検査モード"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.35-4.35"/></svg><span class="lbl">検査</span></a>
+          <a class="btn" id="mode-edit" href="index.html" title="編集モード（レビュー）" aria-label="編集モード"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg><span class="lbl">編集</span></a>
+          <button class="btn" id="mode-photo" type="button" title="撮影モード" aria-label="撮影モード" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg><span class="lbl">撮影</span></button>
+        </div>
+        <div class="busy" id="busy">
+          <div class="spinner" aria-hidden="true"></div>
+          <div class="msg" id="busy-msg">読み込み中…</div>
+        </div>
+        <div class="toast" id="toast" role="alert"></div>
+      </div>
+
+      <div class="pane-resizer" id="pane-resizer" role="separator" aria-orientation="vertical" aria-label="右ペインの幅" tabindex="0" title="ドラッグで幅を変更（ダブルクリックで既定に戻す）"></div>
+
+      <aside class="side" id="panel" inert>
+        <div class="pane-tabs" role="tablist" aria-label="右ペインのタブ">
+          <button class="ptab" id="ptab-model" type="button" aria-pressed="true">モデル</button>
+          <button class="ptab" id="ptab-parts" type="button" aria-pressed="false">部品</button>
+          <button class="ptab" id="ptab-shoot" type="button" aria-pressed="false">撮影</button>
+        </div>
+        <div class="pane-body">
+        <div id="panel-model">
+        <section>
+          <div class="ctl-row">
+            <label for="sel-project">プロジェクト</label>
+            <select class="btn" id="sel-project" style="flex:1; min-width:0;"></select>
+            <button class="btn" id="btn-refresh-shelf" type="button" title="最新の状態に更新" aria-label="最新の状態に更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button>
+          </div>
+          <div class="file-list" id="file-list"></div>
+          <button class="btn primary" id="btn-load" type="button" style="width:100%;">選択したファイルを読み込む</button>
+          <div class="ctl-row">
+            <label for="sel-up">STEP の上方向</label>
+            <select class="btn" id="sel-up" style="margin-left:auto;">
+              <option value="z" selected>Z（標準）</option>
+              <option value="y">Y</option>
+            </select>
+          </div>
+          <div class="empty-note" id="model-info">—</div>
+        </section>
+        </div>
+
+        <div id="panel-parts" hidden>
+        <section id="sec-parts" hidden>
+          <h2>部品マテリアル</h2>
+          <div id="part-list"></div>
+        </section>
+        </div>
+
+        <div id="panel-shoot" hidden>
+        <section>
+          <h2>環境</h2>
+          <div class="btnrow" id="sceneBtns">
+            <button class="btn" data-scene="museum" type="button">ミュージアム</button>
+            <button class="btn" data-scene="wall" type="button">壁掛け</button>
+            <button class="btn" data-scene="studio" type="button">スタジオ</button>
+            <button class="btn" data-scene="desk" type="button">デスク</button>
+          </div>
+          <label class="ctl">環境光 <span class="val" id="envVal"></span>
+            <input type="range" id="env" min="0" max="2" step="0.01" /></label>
+          <label class="ctl">露出 EV <span class="val" id="expVal"></span>
+            <input type="range" id="exp" min="-2" max="2" step="0.05" /></label>
+          <label class="ctl">画角 FOV <span class="val" id="fovVal"></span>
+            <input type="range" id="fov" min="15" max="70" step="1" /></label>
+          <label class="ctl">分解（レイヤー分離） <span class="val" id="explodeVal"></span>
+            <input type="range" id="explode" min="0" max="100" step="1" /></label>
+          <label class="ctl">台座の高さ mm <span class="val" id="plinthHVal"></span>
+            <input type="range" id="plinthH" min="0" max="100" step="1" /></label>
+          <label class="ctl">台座の余白 % <span class="val" id="plinthMVal"></span>
+            <input type="range" id="plinthM" min="0" max="100" step="5" /></label>
+        </section>
+
+        <section id="sec-scenes">
+          <h2>場面</h2>
+          <div class="ctl-row">
+            <label for="sel-scene">場面</label>
+            <select class="btn" id="sel-scene" style="flex:1; min-width:0;">
+              <option value="">（選ぶと適用されます）</option>
+            </select>
+            <button class="btn" id="btn-del-scene" type="button" disabled>削除</button>
+          </div>
+          <div class="empty-note" id="scene-note" hidden></div>
+          <div class="ctl-row">
+            <input type="text" id="user-scene-name" placeholder="マイ場面の名前" />
+            <button class="btn" id="btn-save-scene" type="button">現在の設定を保存</button>
+          </div>
+        </section>
+
+        <section>
+          <h2>カメラ</h2>
+          <div class="btnrow" id="camBtns">
+            <button class="btn" data-cam="hero" type="button" title="ヒーロー" aria-label="ヒーロー"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 20 7.5 12 12 4 7.5Z" fill="currentColor" fill-opacity=".28" stroke="none"/><path d="M4 7.5 12 12v9L4 16.5Z" fill="currentColor" fill-opacity=".08" stroke="none"/><path d="M20 7.5 12 12v9l8-4.5Z" fill="currentColor" fill-opacity=".17" stroke="none"/><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9Z"/><path d="M4 7.5 12 12l8-4.5"/><path d="M12 12v9"/></svg><span class="lbl">ヒーロー</span></button>
+            <button class="btn" data-cam="angle" type="button" title="高角度" aria-label="高角度"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15.5 12 19l8-3.5-8-3.5Z"/><path d="M20 4.5 12 8 4 4.5"/><path d="M17.5 2.5 20 4.5 22 2.5" stroke-dasharray="0"/><path d="m20 8.5v-4"/></svg><span class="lbl">高角度</span></button>
+            <button class="btn" data-cam="top" type="button" title="真上" aria-label="真上"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="1.5"/><circle cx="12" cy="12" r="2.3" fill="currentColor" stroke="none"/></svg><span class="lbl">真上</span></button>
+            <button class="btn" data-cam="front" type="button" title="正面" aria-label="正面"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3.5" width="14" height="13" rx="1.5"/><path d="M12 21.8v-3.2"/><path d="m9.9 20.2 2.1-2.1 2.1 2.1"/></svg><span class="lbl">正面</span></button>
+          </div>
+        </section>
+
+        <section id="lights"></section>
+
+        <section>
+          <h2>書き出し</h2>
+          <div class="ctl-row">
+            <label for="capRes">解像度</label>
+            <select class="btn" id="capRes" style="margin-left:auto;">
+              <option value="1600x1200">1600×1200</option>
+              <option value="2000x1500" selected>2000×1500</option>
+              <option value="2400x1800">2400×1800</option>
+              <option value="3200x2400">3200×2400</option>
+            </select>
+          </div>
+          <div class="btnrow">
+            <button class="btn primary" id="capture" type="button">PNG を撮る</button>
+            <button class="btn" id="exportJson" type="button">設定 JSON</button>
+            <button class="btn" id="importJson" type="button">JSON 読込</button>
+          </div>
+          <input type="file" id="importFile" accept="application/json" hidden />
+        </section>
+        </div>
+        </div>
+      </aside>
+    </div>
+
+    <footer class="statusbar">
+      <span class="status-dot" id="status-dot"></span>
+      <span id="status-text">初期化しています…</span>
+    </footer>
+
+    <script type="module" src="photo/photo.js"></script>
+  </body>
+</html>

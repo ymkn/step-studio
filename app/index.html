@@ -1,0 +1,2872 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <script>
+      // 撮影モードへの振り分け（他のスクリプトより前に判定する。mode 自体は引き継がない）
+      (function () {
+        var q = new URLSearchParams(window.location.search);
+        if (q.get('mode') === 'photo') {
+          q.delete('mode');
+          var s = q.toString();
+          window.location.replace('photo.html' + (s ? '?' + s : ''));
+        }
+      })();
+    </script>
+    <title>STEPビューア（cube）</title>
+    <style>
+      :root {
+        --bg: #eceae4; --panel: #f7f6f2; --panel-2: #e2dfd6;
+        --ink: #1d1f24; --ink-2: #5a5e66; --line: #cfccc2;
+        --accent: #9a7414; --accent-ink: #7c5d0d;
+        --canvas: #26282d; --ok: #2e7d46; --err: #b3352b; --chip: #e8e5db;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #131418; --panel: #1c1e23; --panel-2: #24262d;
+          --ink: #eceae4; --ink-2: #a3a7b0; --line: #33353d;
+          --accent: #d9ab3c; --accent-ink: #e8bc55;
+          --canvas: #1a1b1f; --ok: #57b877; --err: #e06a5e; --chip: #26282f;
+        }
+      }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; }
+      body {
+        margin: 0; background: var(--bg); color: var(--ink);
+        font-family: "Hiragino Kaku Gothic ProN", "Noto Sans JP", system-ui, sans-serif;
+        display: flex; flex-direction: column; overflow: hidden;
+      }
+      button { font: inherit; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+      .toolbar {
+        display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+        padding: 9px 12px; background: var(--panel); border-bottom: 1px solid var(--line); z-index: 5;
+      }
+      .toolbar .title { font-weight: 700; font-size: 15px; margin-right: 2px; }
+      .btn {
+        appearance: none; border: 1px solid var(--line); background: var(--panel);
+        color: var(--ink); border-radius: 6px; padding: 6px 11px;
+        font-size: 13px; font-weight: 500; cursor: pointer; line-height: 1.2; white-space: nowrap;
+        display: inline-flex; align-items: center; gap: 6px;
+      }
+      .btn svg { width: 17px; height: 17px; flex: none; }
+      .btn .lbl { display: none; }
+      .part-row .mini svg { width: 15px; height: 15px; display: block; }
+      .btn:hover { border-color: var(--accent); }
+      .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+      @media (prefers-color-scheme: dark) { .btn.primary { color: #191407; } }
+      .btn[aria-pressed="true"] { background: var(--chip); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+      .btn:disabled { opacity: .45; cursor: default; }
+      .tb-group { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+      .tb-sep { width: 1px; align-self: stretch; background: var(--line); margin: 2px 2px; }
+      .tb-frame {
+        display: flex; flex-direction: column; gap: 3px;
+        padding: 0 2px;
+      }
+      .tb-cap { font-size: 10.5px; font-weight: 600; color: var(--ink-2); letter-spacing: .05em; line-height: 1; padding-left: 2px; }
+      .tb-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+      .spacer { flex: 1; }
+      select.btn { padding-right: 6px; }
+      .stage-wrap { flex: 1; display: flex; min-height: 0; }
+      .stage { position: relative; flex: 1; min-width: 0; background: var(--canvas); }
+      #gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+      .mode-bar {
+        position: absolute; top: 10px; left: 10px; z-index: 8;
+        display: flex; gap: 4px; padding: 4px;
+        background: var(--panel); background: color-mix(in srgb, var(--panel) 88%, transparent);
+        border: 1px solid var(--line); border-radius: 10px;
+        backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+        box-shadow: 0 2px 10px rgba(0, 0, 0, .18);
+        transition: top .15s ease;
+      }
+      .mode-bar .btn { border-color: transparent; background: transparent; padding: 7px 9px; }
+      .mode-bar .btn:hover { border-color: var(--accent); }
+      .mode-bar .btn[aria-pressed="true"] { background: var(--chip); border-color: var(--accent); color: var(--accent-ink); }
+      .side {
+        width: 264px; flex: none; background: var(--panel);
+        border-left: 1px solid var(--line); display: flex; flex-direction: column; overflow: hidden;
+      }
+      .pane-tabs { flex: none; display: flex; gap: 4px; padding: 12px 14px 8px; border-bottom: 1px solid var(--line); }
+      .ptab { flex: 1; border: 1px solid var(--line); background: var(--panel-2); color: var(--ink-2); border-radius: 6px; padding: 6px 2px; font-size: 12.5px; cursor: pointer; }
+      .ptab[aria-pressed="true"] { background: var(--chip); color: var(--ink); border-color: var(--accent); font-weight: 600; }
+      .ptab-badge { display: inline-block; min-width: 16px; margin-left: 4px; padding: 0 4px; border-radius: 8px; background: #39d353; color: #fff; font-size: 10.5px; line-height: 16px; text-align: center; vertical-align: 1px; }
+      .pane-body { flex: 1; overflow-y: auto; padding: 14px; }
+      .pane-resizer {
+        flex: none; width: 9px; margin-left: -9px; position: relative; z-index: 6;
+        cursor: col-resize; touch-action: none; outline: none;
+        background: linear-gradient(to right, transparent 4px, var(--line) 4px, var(--line) 5px, transparent 5px);
+      }
+      .pane-resizer:hover, .pane-resizer:focus-visible, .pane-resizer.dragging {
+        background: linear-gradient(to right, transparent 3px, var(--accent) 3px, var(--accent) 6px, transparent 6px);
+      }
+      .side h2 { font-size: 12px; letter-spacing: .08em; color: var(--ink-2); margin: 0 0 8px; font-weight: 600; }
+      .side section + section { margin-top: 20px; }
+      .file-list { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
+      .file-row {
+        display: flex; align-items: center; gap: 8px; font-size: 13px;
+        background: var(--panel-2); border-radius: 6px; padding: 7px 9px; cursor: pointer;
+      }
+      .file-row .fname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .file-row .fmeta { font-size: 11px; color: var(--ink-2); }
+      .file-row .dl-btn {
+        border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+        border-radius: 5px; padding: 3px 6px; cursor: pointer; display: inline-flex; flex: none;
+      }
+      .file-row .dl-btn svg { width: 14px; height: 14px; }
+      .file-row .dl-btn:hover { border-color: var(--accent); }
+      .part-row {
+        display: flex; align-items: center; gap: 8px; font-size: 13px;
+        background: var(--panel-2); border-radius: 6px; padding: 7px 9px; margin-bottom: 5px;
+      }
+      .part-row .pname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+      .part-row.selected { background: rgba(57, 211, 83, 0.14); box-shadow: inset 2px 0 0 #39d353; }
+      .part-row input[type="color"] { width: 26px; height: 22px; border: none; background: none; padding: 0; cursor: pointer; }
+      .part-row .mini {
+        border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+        border-radius: 5px; font-size: 11.5px; padding: 3px 7px; cursor: pointer;
+      }
+      .part-row .mini[aria-pressed="false"] { opacity: .45; }
+      .ctl-row { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 7px 0; }
+      .ctl-row label { color: var(--ink-2); flex: none; }
+      .ctl-row input[type="range"] { flex: 1; min-width: 0; }
+      .ctl-row .val { font-size: 12px; min-width: 58px; text-align: right; }
+      .dims { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+      .dim { background: var(--panel-2); border-radius: 6px; padding: 8px 6px; text-align: center; }
+      .dim .axis { font-size: 11px; color: var(--accent-ink); font-weight: 700; }
+      .dim .val { font-size: 15px; font-weight: 600; margin-top: 2px; }
+      .dim .unit { font-size: 10px; color: var(--ink-2); }
+      table.spec { width: 100%; border-collapse: collapse; font-size: 13px; }
+      table.spec th, table.spec td { padding: 5px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+      table.spec th { color: var(--ink-2); font-weight: 500; width: 42%; padding-right: 8px; }
+      .hint-list { margin: 0; padding: 0; list-style: none; font-size: 12.5px; color: var(--ink-2); line-height: 1.9; }
+      .busy {
+        position: absolute; inset: 0; z-index: 9; display: none;
+        background: rgba(16,17,20,.55); align-items: center; justify-content: center;
+        flex-direction: column; gap: 14px; color: #f0eee8;
+      }
+      .busy.show { display: flex; }
+      .spinner {
+        width: 38px; height: 38px; border-radius: 50%;
+        border: 3px solid rgba(255,255,255,.25); border-top-color: var(--accent);
+        animation: spin 0.8s linear infinite;
+      }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      .toast {
+        position: absolute; left: 50%; top: 14px; transform: translateX(-50%) translateY(-6px);
+        z-index: 10; background: var(--panel); color: var(--ink);
+        border: 1px solid var(--err); border-radius: 8px; padding: 9px 14px;
+        font-size: 13px; max-width: calc(100% - 32px); opacity: 0; pointer-events: none;
+        transition: opacity .2s, transform .2s; box-shadow: 0 6px 24px rgba(0,0,0,.25);
+      }
+      .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+      .toast.note { border-color: var(--accent); }
+      .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-2); display: inline-block; }
+      .status-dot.ok { background: var(--ok); }
+      .status-dot.busy { background: var(--accent); }
+      .statusbar {
+        display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+        padding: 7px 14px; font-size: 12.5px; color: var(--ink-2);
+        background: var(--panel); border-top: 1px solid var(--line);
+      }
+      .empty-note { font-size: 12.5px; color: var(--ink-2); line-height: 1.7; }
+      .review-layer { position: absolute; inset: 0; z-index: 7; background: var(--canvas); display: flex; align-items: center; justify-content: center; }
+      .review-layer[hidden] { display: none; }
+      .review-box { position: relative; flex: none; }
+      .review-layer canvas.base, .review-layer canvas.anno { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+      .review-layer canvas.anno { touch-action: none; cursor: crosshair; }
+      .review-bar {
+        position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+        width: max-content; max-width: calc(100% - 20px);
+        display: flex; gap: 6px; flex-wrap: wrap; align-items: center; justify-content: center;
+        background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+        padding: 7px 9px; box-shadow: 0 6px 24px rgba(0,0,0,.25);
+      }
+      .review-bar .sep { width: 1px; align-self: stretch; background: var(--line); margin: 2px 2px; }
+      .review-bar .btn { padding: 5px 9px; font-size: 12.5px; }
+      .note-row { background: var(--panel-2); border-radius: 6px; padding: 8px 9px; margin-bottom: 6px; }
+      .ms-el { display: flex; align-items: center; gap: 7px; margin-bottom: 6px; font-size: 12px; }
+      .ms-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; }
+      .ms-big { font-size: 20px; font-weight: 600; }
+      #ms-label {
+        position: absolute; z-index: 6; pointer-events: none;
+        transform: translate(-50%, -145%);
+        background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+        padding: 5px 10px 6px; text-align: center; white-space: nowrap;
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+      }
+      #ms-label .ms-big { font-size: 17px; }
+      #ms-label .ms-sub { font-size: 11px; color: var(--ink-2); }
+      #sec-measure .spec th { white-space: nowrap; }
+      .part-solids-head { padding: 0 0 4px 2px; }
+      .part-solids-head .mini { font-size: 11.5px; color: var(--ink-2); }
+      .solid-row { display: flex; align-items: center; gap: 6px; padding: 2px 0 2px 20px; font-size: 12px; }
+      .solid-row .gname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .solid-row.off .gname { opacity: 0.45; }
+      .solid-row .mini svg { width: 14px; height: 14px; display: block; }
+      .solid-row .mini.iso-on { background: var(--chip); border-color: var(--accent); color: var(--accent-ink); }
+      .note-head { display: flex; align-items: center; gap: 7px; margin-bottom: 6px; }
+      .note-badge {
+        flex: none; width: 19px; height: 19px; border-radius: 50%;
+        background: #e60012; color: #fff; font-size: 12px; font-weight: 700;
+        display: inline-flex; align-items: center; justify-content: center;
+      }
+      .note-meta { flex: 1; min-width: 0; font-size: 11px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .note-head .mini {
+        border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+        border-radius: 5px; font-size: 11.5px; padding: 3px 7px; cursor: pointer; flex: none;
+      }
+      .note-text {
+        width: 100%; font: inherit; font-size: 13px; color: var(--ink);
+        background: var(--panel); border: 1px solid var(--line); border-radius: 5px;
+        padding: 6px 7px; resize: vertical;
+      }
+      #review-text { width: 100%; font-size: 12px; margin-top: 8px; }
+      @media (max-width: 760px) {
+        .stage-wrap { flex-direction: column; }
+        .stage { flex: none; height: 44vh; min-height: 250px; }
+        .side { width: auto; border-left: none; border-top: 1px solid var(--line); flex: 1; }
+        .pane-resizer { display: none; }
+        .tb-sep { display: none; }
+        .toolbar { gap: 6px; padding: 8px; }
+        .toolbar .title { flex-basis: 100%; }
+        .tb-frame { flex-direction: row; align-items: center; flex-basis: 100%; gap: 8px; padding: 0; }
+        .tb-frame.act { flex-basis: auto; }
+        .tb-cap { flex: none; width: 30px; padding-left: 0; }
+        .tb-row, .tb-group { flex-wrap: nowrap; }
+        .toolbar .spacer { flex: 1; }
+        .toolbar .title { font-size: 14px; }
+        .btn { padding: 7px 8px; }
+        .btn .lbl { display: none; }
+        .tb-label { display: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="toolbar">
+      <div class="title">STEPビューア</div>
+      <div class="tb-frame"><span class="tb-cap">視点</span><div class="tb-row"><div class="tb-group" role="group" aria-label="視点">
+        <button class="btn" id="view-iso" type="button" title="斜め" aria-label="斜め"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 20 7.5 12 12 4 7.5Z" fill="currentColor" fill-opacity=".28" stroke="none"/><path d="M4 7.5 12 12v9L4 16.5Z" fill="currentColor" fill-opacity=".08" stroke="none"/><path d="M20 7.5 12 12v9l8-4.5Z" fill="currentColor" fill-opacity=".17" stroke="none"/><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9Z"/><path d="M4 7.5 12 12l8-4.5"/><path d="M12 12v9"/></svg><span class="lbl">斜め</span></button>
+        <button class="btn" id="view-top" type="button" title="上面" aria-label="上面"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="1.5"/><circle cx="12" cy="12" r="2.3" fill="currentColor" stroke="none"/></svg><span class="lbl">上面</span></button>
+        <button class="btn" id="view-bottom" type="button" title="底面" aria-label="底面"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="1.5" stroke-dasharray="3.2 2.4"/><circle cx="12" cy="12" r="2.3"/></svg><span class="lbl">底面</span></button>
+        <button class="btn" id="view-front" type="button" title="正面" aria-label="正面"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3.5" width="14" height="13" rx="1.5"/><path d="M12 21.8v-3.2"/><path d="m9.9 20.2 2.1-2.1 2.1 2.1"/></svg><span class="lbl">正面</span></button>
+        <button class="btn" id="view-back" type="button" title="背面" aria-label="背面"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="7.5" width="14" height="13" rx="1.5"/><path d="M12 2v3.2"/><path d="m9.9 3.6 2.1 2.1 2.1-2.1"/></svg><span class="lbl">背面</span></button>
+        <button class="btn" id="view-left" type="button" title="左側面" aria-label="左側面"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7.5" y="5" width="13" height="14" rx="1.5"/><path d="M2.2 12h3.1"/><path d="m3.7 9.9 2.1 2.1-2.1 2.1"/></svg><span class="lbl">左側面</span></button>
+        <button class="btn" id="view-right" type="button" title="右側面" aria-label="右側面"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="13" height="14" rx="1.5"/><path d="M21.8 12h-3.1"/><path d="m20.3 9.9-2.1 2.1 2.1 2.1"/></svg><span class="lbl">右側面</span></button>
+        <button class="btn" id="view-fit" type="button" title="全体表示" aria-label="全体表示"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9"/><path d="M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9"/><path d="M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15"/><path d="M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/></svg><span class="lbl">全体表示</span></button>
+      </div></div></div>
+      <div class="tb-frame"><span class="tb-cap">描画</span><div class="tb-row"><div class="tb-group" role="group" aria-label="描画">
+        <button class="btn" id="tgl-edges" type="button" aria-pressed="true" title="エッジ" aria-label="エッジ"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9Z"/><path d="M4 7.5 12 12l8-4.5"/><path d="M12 12v9"/></svg><span class="lbl">エッジ</span></button>
+        <button class="btn" id="tgl-wire" type="button" aria-pressed="false" title="ワイヤーフレーム" aria-label="ワイヤーフレーム"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="1"/><path d="M4 12h16M12 4v16M4 4l16 16M20 4 4 20"/></svg><span class="lbl">ワイヤーフレーム</span></button>
+        <button class="btn" id="tgl-grid" type="button" aria-pressed="true" title="グリッド" aria-label="グリッド"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="1"/><path d="M9.3 4v16M14.7 4v16M4 9.3h16M4 14.7h16"/></svg><span class="lbl">グリッド</span></button>
+        <button class="btn" id="tgl-axes" type="button" aria-pressed="true" title="軸" aria-label="軸"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="17" r="1.7" fill="currentColor" stroke="none"/><path d="M7 17V5"/><path d="m4.8 7.4L7 5.2l2.2 2.2"/><path d="M7 17h12"/><path d="m16.6 14.8 2.2 2.2-2.2 2.2"/></svg><span class="lbl">軸</span></button>
+      </div>
+      <label class="tb-group" style="font-size:13px; color:var(--ink-2);">
+        <span class="tb-label">分割精度</span>
+        <select class="btn" id="sel-precision">
+          <option value="standard" selected>標準</option>
+          <option value="fine">高精度</option>
+          <option value="coarse">粗い（高速）</option>
+        </select>
+      </label></div></div>
+      <div class="tb-frame act"><span class="tb-cap">動作</span><div class="tb-row"><div class="tb-group" role="group" aria-label="動作">
+        <button class="btn" id="tgl-spin" type="button" aria-pressed="false" title="自動回転" aria-label="自動回転"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9.8a8.5 4.6 0 0 1 14 0"/><path d="m16.2 6.8 3 3-3.2 2.6"/><path d="M19 14.2a8.5 4.6 0 0 1-14 0"/><path d="m7.8 17.2-3-3 3.2-2.6"/></svg><span class="lbl">自動回転</span></button>
+        <button class="btn" id="btn-rot-l" type="button" title="モデルを左回転（左側面が正面に来ます）" aria-label="モデルを左回転"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.64-6.36"/><polyline points="3 3 3 9 9 9"/></svg><span class="lbl">モデル左回転</span></button>
+        <button class="btn" id="btn-rot-r" type="button" title="モデルを右回転（右側面が正面に来ます）" aria-label="モデルを右回転"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg><span class="lbl">モデル右回転</span></button>
+        <button class="btn" id="btn-rot-f" type="button" title="モデルを手前に倒す（上面が正面、背面が上に来ます）" aria-label="モデルを手前に倒す"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="9.5" width="10" height="9" rx="1.5"/><path d="M5.5 7.5a8.5 8.5 0 0 1 13 0"/><path d="m15 4.9 3.5 2.6-3.9.5"/></svg><span class="lbl">モデル手前</span></button>
+        <button class="btn" id="btn-rot-b" type="button" title="モデルを奥に倒す（底面が正面、正面が上に来ます）" aria-label="モデルを奥に倒す"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="5.5" width="10" height="9" rx="1.5"/><path d="M5.5 16.5a8.5 8.5 0 0 0 13 0"/><path d="m15 19.1 3.5-2.6-3.9-.5"/></svg><span class="lbl">モデル奥</span></button>
+        <button class="btn" id="tgl-measure" type="button" aria-pressed="false" title="計測（面・辺を2つ選んで距離）" aria-label="計測"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17 17 3l4 4L7 21l-4-4Z"/><path d="m8.5 15.5 1.5 1.5M11.5 12.5 13 14M14.5 9.5 16 11"/></svg><span class="lbl">計測</span></button>
+      </div></div></div>
+      <div class="spacer"></div>
+    </header>
+
+    <div class="stage-wrap">
+      <div class="stage" id="stage">
+        <canvas id="gl"></canvas>
+        <div class="mode-bar" role="group" aria-label="モード切替">
+          <button class="btn" id="mode-rotate" type="button" title="検査モード" aria-label="検査モード" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.35-4.35"/></svg><span class="lbl">検査</span></button>
+          <button class="btn" id="mode-edit" type="button" title="編集モード（レビュー）" aria-label="編集モード" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg><span class="lbl">編集</span></button>
+          <button class="btn" id="mode-photo" type="button" title="撮影モードで開く" aria-label="撮影モード"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg><span class="lbl">撮影</span></button>
+        </div>
+        <div id="ms-label" hidden></div>
+        <div class="busy" id="busy">
+          <div class="spinner" aria-hidden="true"></div>
+          <div class="msg" id="busy-msg">読み込み中…</div>
+        </div>
+        <div class="toast" id="toast" role="alert"></div>
+        <div class="review-layer" id="review-layer" hidden>
+          <div class="review-box" id="review-box">
+            <canvas class="base" id="review-shot"></canvas>
+            <canvas class="anno" id="review-anno"></canvas>
+          </div>
+          <div class="review-bar">
+            <button class="btn" id="rv-pen" type="button" aria-pressed="false" title="ペン" aria-label="ペン"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg><span class="lbl">ペン</span></button>
+            <button class="btn" id="rv-arrow" type="button" aria-pressed="true" title="矢印" aria-label="矢印"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="8 7 17 7 17 16"/></svg><span class="lbl">矢印</span></button>
+            <button class="btn" id="rv-pin" type="button" aria-pressed="false" title="ピン（矢印なし注釈）" aria-label="ピン"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg><span class="lbl">ピン</span></button>
+            <span class="sep"></span>
+            <button class="btn" id="rv-undo" type="button" title="戻す" aria-label="戻す"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg><span class="lbl">戻す</span></button>
+            <button class="btn" id="rv-clear" type="button" title="全消し" aria-label="全消し"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg><span class="lbl">全消し</span></button>
+            <span class="sep"></span>
+            <button class="btn" id="rv-copy-img" type="button" title="画像をコピー" aria-label="画像をコピー"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg><span class="lbl">画像をコピー</span></button>
+            <button class="btn" id="rv-save-img" type="button" title="PNG保存" aria-label="PNG保存"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span class="lbl">PNG保存</span></button>
+            <button class="btn" id="rv-copy-text" type="button" title="テキストをコピー" aria-label="テキストをコピー"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg><span class="lbl">テキストをコピー</span></button>
+            <span class="spacer"></span>
+            <button class="btn" id="rv-exit" type="button" title="レビュー終了" aria-label="レビュー終了"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg><span class="lbl">レビュー終了</span></button>
+          </div>
+        </div>
+      </div>
+
+      <div class="pane-resizer" id="pane-resizer" role="separator" aria-orientation="vertical" aria-label="右ペインの幅" tabindex="0" title="ドラッグで幅を変更（ダブルクリックで既定に戻す）"></div>
+
+      <aside class="side">
+        <div class="pane-tabs" role="tablist" aria-label="右ペインのタブ">
+          <button class="ptab" id="ptab-model" type="button" role="tab" aria-pressed="true">モデル</button>
+          <button class="ptab" id="ptab-parts" type="button" role="tab" aria-pressed="false">部品</button>
+          <button class="ptab" id="ptab-notes" type="button" role="tab" aria-pressed="false">注釈<span class="ptab-badge" id="ptab-notes-badge" hidden></span></button>
+        </div>
+        <div class="pane-body">
+        <div id="panel-model">
+        <section>
+          <div class="ctl-row">
+            <label for="sel-project">プロジェクト</label>
+            <select class="btn" id="sel-project" style="flex:1; min-width:0;"></select>
+            <button class="btn" id="btn-refresh-shelf" type="button" title="最新の状態に更新" aria-label="最新の状態に更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button>
+          </div>
+          <div class="file-list" id="file-list"></div>
+          <button class="btn primary" id="btn-load" type="button" style="width:100%;">選択したファイルを読み込む</button>
+          <div class="empty-note" id="shelf-info" style="margin-top:8px;"></div>
+        </section>
+        </div>
+
+        <div id="panel-parts" hidden>
+        <section id="sec-parts" hidden>
+          <h2>部品</h2>
+          <div id="part-list"></div>
+          <div class="ctl-row">
+            <label for="rng-explode">分解</label>
+            <input type="range" id="rng-explode" min="0" max="100" value="0" />
+            <span class="val mono" id="val-explode">0%</span>
+          </div>
+        </section>
+
+        <section id="sec-section" hidden>
+          <h2>断面（クリッピング）</h2>
+          <div class="ctl-row">
+            <label><input type="checkbox" id="chk-section" /> 有効</label>
+            <div class="tb-group" role="group" aria-label="断面の軸" style="margin-left:auto;">
+              <button class="btn" id="axis-x" type="button" aria-pressed="false">X</button>
+              <button class="btn" id="axis-y" type="button" aria-pressed="false">Y</button>
+              <button class="btn" id="axis-z" type="button" aria-pressed="true">Z</button>
+            </div>
+          </div>
+          <div class="ctl-row">
+            <label for="rng-section">位置</label>
+            <input type="range" id="rng-section" min="0" max="1000" value="1000" />
+            <span class="val mono" id="val-section">—</span>
+          </div>
+          <div class="ctl-row">
+            <button class="btn" id="btn-flip" type="button">残す側を反転</button>
+          </div>
+        </section>
+
+        <section id="sec-measure" hidden>
+          <h2>計測（距離）</h2>
+          <div class="empty-note" id="ms-hint">面か辺をクリックして2つ選ぶと、最短距離と XYZ 各方向の距離を表示します。辺は表示がオフでも選べます。値はテッセレーション（現在の分割精度）上の計算で、分解表示の移動量を含まない設計座標です。</div>
+          <div class="ms-el"><span class="ms-dot" style="background:#ff7a00"></span><span id="ms-el1">1つ目： 未選択</span></div>
+          <div class="ms-el"><span class="ms-dot" style="background:#00a0e9"></span><span id="ms-el2">2つ目： 未選択</span></div>
+          <div id="ms-result" hidden>
+            <table class="spec">
+              <tr><th>直線距離</th><td class="mono ms-big" id="ms-dist">—</td></tr>
+              <tr><th>ΔX</th><td class="mono" id="ms-dx">—</td></tr>
+              <tr><th>ΔY</th><td class="mono" id="ms-dy">—</td></tr>
+              <tr><th>ΔZ</th><td class="mono" id="ms-dz">—</td></tr>
+            </table>
+            <div class="empty-note mono" id="ms-pts" style="margin-top:6px;"></div>
+          </div>
+          <button class="btn" id="ms-clear" type="button" style="margin-top:8px;">選択をクリア</button>
+        </section>
+
+        <section>
+          <h2>外形寸法（全体）</h2>
+          <div class="dims">
+            <div class="dim"><div class="axis">X</div><div class="val mono" id="dim-x">–</div><div class="unit">mm</div></div>
+            <div class="dim"><div class="axis">Y</div><div class="val mono" id="dim-y">–</div><div class="unit">mm</div></div>
+            <div class="dim"><div class="axis">Z</div><div class="val mono" id="dim-z">–</div><div class="unit">mm</div></div>
+          </div>
+          <table class="spec" style="margin-top:8px;">
+            <tr><th>部品数</th><td class="mono" id="spec-parts">—</td></tr>
+            <tr><th>メッシュ数</th><td class="mono" id="spec-meshes">—</td></tr>
+            <tr><th>三角形数</th><td class="mono" id="spec-tris">—</td></tr>
+            <tr><th>棚の更新</th><td class="mono" id="spec-updated">—</td></tr>
+            <tr><th>アプリ版</th><td class="mono" id="spec-build">—</td></tr>
+          </table>
+        </section>
+        </div>
+
+        <div id="panel-notes" hidden>
+        <section id="sec-review">
+          <div id="note-list"></div>
+          <div class="empty-note" id="note-empty">矢印やピンでモデルを指すと、ここに注釈欄ができます。ペンで描いた線もここに並びます。</div>
+          <textarea id="review-text" rows="8" readonly hidden></textarea>
+        </section>
+        </div>
+        </div>
+      </aside>
+    </div>
+
+    <footer class="statusbar">
+      <span class="status-dot" id="status-dot"></span>
+      <span id="status-text">棚の情報を読み込んでいます…</span>
+    </footer>
+
+    <script src="assets/three.min.js"></script>
+    <script src="assets/OrbitControls.js"></script>
+    <script src="assets/occt-import-js.js"></script>
+    <script>
+      (function () {
+        'use strict';
+
+        /* ================= state ================= */
+        var stage = document.getElementById('stage');
+        var canvas = document.getElementById('gl');
+        var scene, camera, renderer, controls, gridHelper;
+        var gizmoScene = null, gizmoCamera = null, gizmoRoot = null;
+        var assemblyGroup = null;   // THREE.Group holding all part wrappers
+        var GIZMO_QX = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0)); // Z-up -> Y-up map for the gizmo
+        var parts = [];             // {key, project, name, size, buffer, ext, group, rotGroup, edges:[], center, baseBox, colorHex, tris, meshes}
+        var manifest = null;
+        var manifestUpdatedAt = null;
+        var showEdges = true, showGrid = true, showAxes = true;
+        var spinOn = false;
+        var section = { enabled: false, axis: 'z', t: 1, flipped: false };
+        var explodeT = 0;
+        var PALETTE = [0xb9bdc4, 0x7fb2d9, 0xd9a441, 0x8fce6e, 0xd97f7f, 0x9a86d9, 0x6ecfc4, 0xd986b8];
+
+        var els = {
+          busy: document.getElementById('busy'),
+          busyMsg: document.getElementById('busy-msg'),
+          toast: document.getElementById('toast'),
+          dot: document.getElementById('status-dot'),
+          status: document.getElementById('status-text'),
+          project: document.getElementById('sel-project'),
+          fileList: document.getElementById('file-list'),
+          shelfInfo: document.getElementById('shelf-info'),
+          secParts: document.getElementById('sec-parts'),
+          partList: document.getElementById('part-list'),
+          secSection: document.getElementById('sec-section'),
+          dimX: document.getElementById('dim-x'),
+          dimY: document.getElementById('dim-y'),
+          dimZ: document.getElementById('dim-z'),
+          specParts: document.getElementById('spec-parts'),
+          specMeshes: document.getElementById('spec-meshes'),
+          specTris: document.getElementById('spec-tris'),
+          specUpdated: document.getElementById('spec-updated')
+        };
+
+        function fmt(n, d) { return n.toLocaleString('ja-JP', { minimumFractionDigits: d, maximumFractionDigits: d }); }
+        function fmtBytes(b) {
+          if (b == null) return '—';
+          if (b < 1024) return b + ' B';
+          if (b < 1024 * 1024) return fmt(b / 1024, 1) + ' KB';
+          return fmt(b / (1024 * 1024), 2) + ' MB';
+        }
+        function setStatus(text, mode) {
+          els.status.textContent = text;
+          els.dot.className = 'status-dot' + (mode ? ' ' + mode : '');
+        }
+        var toastTimer = null;
+        function showToast(text, isNote) {
+          els.toast.textContent = text;
+          els.toast.classList.toggle('note', !!isNote);
+          els.toast.classList.add('show');
+          clearTimeout(toastTimer);
+          toastTimer = setTimeout(function () { els.toast.classList.remove('show'); }, 4600);
+        }
+        function setBusy(on, msg) {
+          els.busy.classList.toggle('show', !!on);
+          if (msg) els.busyMsg.textContent = msg;
+          if (on) setStatus(msg || '処理中…', 'busy');
+        }
+        function nextFrame() {
+          return new Promise(function (res) {
+            requestAnimationFrame(function () { setTimeout(res, 20); });
+          });
+        }
+
+        /* ================= three setup ================= */
+        function initThree() {
+          scene = new THREE.Scene();
+          camera = new THREE.PerspectiveCamera(42, 1, 0.1, 20000);
+          camera.position.set(170, 150, 190);
+          renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+          renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+          renderer.outputEncoding = THREE.sRGBEncoding;
+          renderer.toneMapping = THREE.ACESFilmicToneMapping;
+          renderer.toneMappingExposure = 1.05;
+          renderer.localClippingEnabled = true;
+          setCanvasClear();
+          controls = new THREE.OrbitControls(camera, canvas);
+          controls.enableDamping = true;
+          controls.dampingFactor = 0.08;
+          controls.autoRotateSpeed = 1.6;
+          scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x3a332a, 0.75));
+          var key = new THREE.DirectionalLight(0xffffff, 0.95);
+          key.position.set(180, 260, 140); scene.add(key);
+          var fill = new THREE.DirectionalLight(0xbfd0ff, 0.35);
+          fill.position.set(-220, 120, -160); scene.add(fill);
+          var rim = new THREE.DirectionalLight(0xffe2b0, 0.3);
+          rim.position.set(-60, 80, 240); scene.add(rim);
+          gridHelper = new THREE.GridHelper(400, 40, 0x8a8f99, 0x43464d);
+          gridHelper.material.transparent = true;
+          gridHelper.material.opacity = 0.5;
+          scene.add(gridHelper);
+          assemblyGroup = new THREE.Group();
+          scene.add(assemblyGroup);
+          gizmoScene = new THREE.Scene();
+          gizmoRoot = new THREE.Group();
+          // Orientation is set per-frame in renderGizmo (model rotation x the Z-up map).
+          gizmoRoot.add(new THREE.AxesHelper(1.15));
+          gizmoRoot.add(makeAxisLabel('X', '#ff6b6b', new THREE.Vector3(1.48, 0, 0)));
+          gizmoRoot.add(makeAxisLabel('Y', '#7bd88a', new THREE.Vector3(0, 1.48, 0)));
+          gizmoRoot.add(makeAxisLabel('Z', '#6cb2ff', new THREE.Vector3(0, 0, 1.48)));
+          gizmoScene.add(gizmoRoot);
+          gizmoCamera = new THREE.PerspectiveCamera(38, 1, 0.1, 12);
+          window.addEventListener('resize', resize);
+          canvas.addEventListener('dblclick', function () { fitView('iso'); });
+          resize();
+          requestAnimationFrame(loop);
+        }
+        function makeAxisLabel(text, color, pos) {
+          var c = document.createElement('canvas'); c.width = 128; c.height = 128;
+          var g = c.getContext('2d');
+          g.font = '700 78px system-ui, sans-serif';
+          g.textAlign = 'center'; g.textBaseline = 'middle';
+          g.fillStyle = color;
+          g.fillText(text, 64, 68);
+          var sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, transparent: true }));
+          sp.position.copy(pos);
+          sp.scale.set(0.42, 0.42, 1);
+          sp.renderOrder = 10;
+          return sp;
+        }
+        function setCanvasClear() {
+          var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          renderer.setClearColor(dark ? 0x1a1b1f : 0x26282d, 1);
+        }
+        if (window.matchMedia) {
+          var mq = window.matchMedia('(prefers-color-scheme: dark)');
+          if (mq.addEventListener) mq.addEventListener('change', setCanvasClear);
+        }
+        function resize() {
+          var w = stage.clientWidth, h = stage.clientHeight;
+          if (!w || !h) return;
+          renderer.setSize(w, h, false);
+          camera.aspect = w / h;
+          camera.updateProjectionMatrix();
+        }
+        // ---------- 右ペインのタブ（モデル／部品／注釈） ----------
+        var paneTab = 'model';
+        function setPaneTab(name) {
+          paneTab = name;
+          document.getElementById('panel-model').hidden = name !== 'model';
+          document.getElementById('panel-parts').hidden = name !== 'parts';
+          document.getElementById('panel-notes').hidden = name !== 'notes';
+          ['model', 'parts', 'notes'].forEach(function (k) {
+            document.getElementById('ptab-' + k).setAttribute('aria-pressed', k === name ? 'true' : 'false');
+          });
+        }
+        ['model', 'parts', 'notes'].forEach(function (k) {
+          document.getElementById('ptab-' + k).addEventListener('click', function () { setPaneTab(k); });
+        })
+
+        // ---------- 右ペインの幅（ドラッグで可変・保存する） ----------
+        var PANE_KEY = 'viewerPaneW';
+        var paneSide = document.querySelector('.side');
+        var paneResizer = document.getElementById('pane-resizer');
+        var paneMq = window.matchMedia('(max-width: 760px)');
+        function paneMaxW() { return Math.max(220, Math.floor(document.documentElement.clientWidth * 0.7)); }
+        function syncPaneAria() {
+          paneResizer.setAttribute('aria-valuemin', '220');
+          paneResizer.setAttribute('aria-valuemax', String(paneMaxW()));
+          paneResizer.setAttribute('aria-valuenow', String(Math.round(paneSide.getBoundingClientRect().width)));
+        }
+        function setPaneW(w) {
+          if (paneMq.matches) return;
+          var v = Math.round(w);
+          if (v < 220) v = 220;
+          if (v > paneMaxW()) v = paneMaxW();
+          paneSide.style.width = v + 'px';
+          syncPaneAria();
+          if (renderer) resize();
+        }
+        function savePaneW() {
+          try { localStorage.setItem(PANE_KEY, String(Math.round(paneSide.getBoundingClientRect().width))); } catch (e) {}
+        }
+        try { var savedPaneW = Number(localStorage.getItem(PANE_KEY)); if (savedPaneW) setPaneW(savedPaneW); } catch (e) {}
+        syncPaneAria();
+        var panePointerId = null;
+        paneResizer.addEventListener('pointerdown', function (e) {
+          if (panePointerId !== null) return;
+          panePointerId = e.pointerId;
+          paneResizer.classList.add('dragging');
+          paneResizer.setPointerCapture(e.pointerId);
+          e.preventDefault();
+        });
+        paneResizer.addEventListener('pointermove', function (e) {
+          if (panePointerId !== e.pointerId) return;
+          setPaneW(document.documentElement.clientWidth - e.clientX - 4);
+        });
+        function paneDragEnd(e) {
+          if (panePointerId === null) return;
+          if (e && e.pointerId !== undefined && e.pointerId !== panePointerId) return;
+          panePointerId = null;
+          paneResizer.classList.remove('dragging');
+          savePaneW();
+        }
+        paneResizer.addEventListener('pointerup', paneDragEnd);
+        paneResizer.addEventListener('pointercancel', paneDragEnd);
+        paneResizer.addEventListener('lostpointercapture', function () { paneDragEnd(null); });
+        paneResizer.addEventListener('dblclick', function () {
+          paneSide.style.width = '';
+          try { localStorage.removeItem(PANE_KEY); } catch (e) {}
+          syncPaneAria();
+          if (renderer) resize();
+        });
+        paneResizer.addEventListener('keydown', function (e) {
+          var cur = paneSide.getBoundingClientRect().width;
+          if (e.key === 'ArrowLeft') setPaneW(cur + 16);
+          else if (e.key === 'ArrowRight') setPaneW(cur - 16);
+          else return;
+          e.preventDefault();
+          savePaneW();
+        });
+        window.addEventListener('resize', function () {
+          if (!paneMq.matches && paneSide.style.width) setPaneW(paneSide.getBoundingClientRect().width);
+          syncPaneAria();
+        });
+        if (paneMq.addEventListener) paneMq.addEventListener('change', function () {
+          if (paneMq.matches) { paneSide.style.width = ''; }
+          else { try { var s2 = Number(localStorage.getItem(PANE_KEY)); if (s2) setPaneW(s2); } catch (e) {} }
+          syncPaneAria();
+          if (renderer) resize();
+        });
+        function loop() {
+          requestAnimationFrame(loop);
+          controls.update();
+          renderer.render(scene, camera);
+          msUpdateLabel();
+          if (showAxes && gizmoScene) renderGizmo();
+        }
+        function renderGizmo() {
+          var w = stage.clientWidth, h = stage.clientHeight;
+          if (!w || !h) return;
+          var size = 92;
+          var dir = camera.position.clone().sub(controls.target).normalize();
+          gizmoCamera.position.copy(dir.multiplyScalar(5.2));
+          gizmoCamera.up.copy(camera.up);
+          gizmoCamera.lookAt(0, 0, 0);
+          if (gizmoRoot && assemblyGroup) {
+            // The gizmo speaks model axes: model rotation, then the Z-up map.
+            gizmoRoot.quaternion.copy(assemblyGroup.quaternion).multiply(GIZMO_QX);
+          }
+          renderer.clearDepth();
+          renderer.setScissorTest(true);
+          renderer.setScissor(8, 8, size, size);
+          renderer.setViewport(8, 8, size, size);
+          var prevAutoClear = renderer.autoClear;
+          renderer.autoClear = false;
+          renderer.render(gizmoScene, gizmoCamera);
+          renderer.autoClear = prevAutoClear;
+          renderer.setScissorTest(false);
+          renderer.setViewport(0, 0, w, h);
+        }
+
+        /* ================= manifest ================= */
+        function fetchManifest() {
+          return fetch('/manifest.json', { cache: 'no-store' }).then(function (res) {
+            if (!res.ok) throw new Error('manifest fetch failed');
+            return res.json();
+          });
+        }
+        function projectNames() {
+          if (!manifest || !manifest.projects) return [];
+          return Object.keys(manifest.projects).sort();
+        }
+        function renderProjectSelect(keep, keepFiles) {
+          var names = projectNames();
+          var cur = keep || els.project.value;
+          els.project.innerHTML = '';
+          names.forEach(function (n) {
+            var o = document.createElement('option');
+            o.value = n; o.textContent = n;
+            els.project.appendChild(o);
+          });
+          if (names.indexOf(cur) >= 0) els.project.value = cur;
+          renderFileList(keepFiles);
+          var upd = manifest && manifest.updatedAt ? manifest.updatedAt.replace('T', ' ').slice(0, 19) : '—';
+          els.shelfInfo.textContent = '棚の更新: ' + upd + ' / ' + names.length + ' プロジェクト';
+          els.specUpdated.textContent = upd;
+        }
+        function renderFileList(keepFiles) {
+          var slug = els.project.value;
+          els.fileList.innerHTML = '';
+          var proj = manifest && manifest.projects ? manifest.projects[slug] : null;
+          if (!proj || !proj.files || proj.files.length === 0) {
+            els.fileList.innerHTML = '<div class="empty-note">ファイルがありません。</div>';
+            return;
+          }
+          proj.files.forEach(function (f) {
+            var row = document.createElement('label');
+            row.className = 'file-row';
+            var cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.value = f.name;
+            cb.checked = isLoaded(slug, f.name) || (keepFiles && keepFiles.indexOf(f.name) >= 0);
+            var nm = document.createElement('span');
+            nm.className = 'fname mono'; nm.textContent = f.name; nm.title = f.name;
+            var meta = document.createElement('span');
+            meta.className = 'fmeta mono';
+            meta.textContent = fmtBytes(f.size);
+            var dl = document.createElement('button');
+            dl.type = 'button';
+            dl.className = 'dl-btn';
+            dl.title = 'ダウンロード';
+            dl.setAttribute('aria-label', f.name + ' をダウンロード');
+            dl.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11"/><path d="m7 9.5 5 5 5-5"/><path d="M4 16.5v2A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5v-2"/></svg>';
+            dl.addEventListener('click', function (ev) {
+              ev.preventDefault(); ev.stopPropagation();
+              var a = document.createElement('a');
+              a.href = '/' + encodeURIComponent(slug) + '/' + encodeURIComponent(f.name);
+              a.download = f.name;
+              document.body.appendChild(a); a.click(); a.remove();
+            });
+            row.appendChild(cb); row.appendChild(nm); row.appendChild(meta); row.appendChild(dl);
+            els.fileList.appendChild(row);
+          });
+        }
+        function checkedFiles() {
+          var out = [];
+          els.fileList.querySelectorAll('input[type="checkbox"]:checked').forEach(function (cb) {
+            out.push(cb.value);
+          });
+          return out;
+        }
+        function isLoaded(project, name) {
+          return parts.some(function (p) { return p.project === project && p.name === name; });
+        }
+
+        /* ================= OCCT loading ================= */
+        var occtPromise = null;
+        function getOcct() {
+          if (!occtPromise) occtPromise = occtimportjs();
+          return occtPromise;
+        }
+        setTimeout(function () { try { getOcct(); } catch (e) {} }, 1200);
+
+        function precisionParams() {
+          var v = document.getElementById('sel-precision').value;
+          if (v === 'fine') return { linearUnit: 'millimeter', linearDeflectionType: 'bounding_box_ratio', linearDeflection: 0.0005, angularDeflection: 0.25 };
+          if (v === 'coarse') return { linearUnit: 'millimeter', linearDeflectionType: 'bounding_box_ratio', linearDeflection: 0.01, angularDeflection: 1.0 };
+          return null;
+        }
+        function readWithOcct(occt, ext, content) {
+          var params = precisionParams();
+          var fn = ext === 'iges' || ext === 'igs' ? occt.ReadIgesFile
+                 : ext === 'brep' ? occt.ReadBrepFile
+                 : occt.ReadStepFile;
+          try { return fn.call(occt, content, params); }
+          catch (e) { if (params) return fn.call(occt, content, null); throw e; }
+        }
+
+        // Edge lines from the B-rep face boundaries: for each brep face, the
+        // triangle edges used exactly once are its true boundary (rims, hole
+        // outlines, and the seam of a closed face like a cylinder — the seam
+        // appears twice at the same 3D position and is deduplicated, leaving
+        // the single line CAD tools such as FreeCAD draw). Segments shared
+        // by two faces are also deduplicated by quantized endpoints.
+        function faceBoundaryGeometry(geo, brepFaces) {
+          var idx = geo.getIndex().array;
+          var pos = geo.getAttribute('position').array;
+          var nTri = idx.length / 3;
+          var seen = new Set();
+          var out = [];
+          brepFaces.forEach(function (f) {
+            var last = Math.min(f.last, nTri - 1);
+            var cnt = new Map();
+            for (var t = f.first; t <= last; t++) {
+              var a = idx[t * 3], b = idx[t * 3 + 1], c = idx[t * 3 + 2];
+              var ks = [
+                a < b ? a + '_' + b : b + '_' + a,
+                b < c ? b + '_' + c : c + '_' + b,
+                c < a ? c + '_' + a : a + '_' + c
+              ];
+              for (var e = 0; e < 3; e++) cnt.set(ks[e], (cnt.get(ks[e]) || 0) + 1);
+            }
+            cnt.forEach(function (v, k) {
+              if (v !== 1) return;
+              var us = k.split('_');
+              var a = +us[0], b = +us[1];
+              var pa = [pos[a * 3], pos[a * 3 + 1], pos[a * 3 + 2]];
+              var pb = [pos[b * 3], pos[b * 3 + 1], pos[b * 3 + 2]];
+              var ka = pa.map(function (x) { return Math.round(x * 1000); }).join(',');
+              var kb = pb.map(function (x) { return Math.round(x * 1000); }).join(',');
+              var gk = ka < kb ? ka + '|' + kb : kb + '|' + ka;
+              if (seen.has(gk)) return;
+              seen.add(gk);
+              out.push(pa[0], pa[1], pa[2], pb[0], pb[1], pb[2]);
+            });
+          });
+          if (!out.length) return null;
+          var g = new THREE.BufferGeometry();
+          g.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
+          return g;
+        }
+
+        function buildPartGroup(result, colorHex) {
+          var rotGroup = new THREE.Group();
+          rotGroup.rotation.x = -Math.PI / 2; // OCCT Z-up -> three Y-up
+          var tris = 0, edges = [], meshObjs = [];
+          // The stage background is dark in both themes, so edges are drawn
+          // light; a near-black line at low opacity washes out completely.
+          var lineMat = new THREE.LineBasicMaterial({ color: 0xe8eaee, transparent: true, opacity: 0.65 });
+          result.meshes.forEach(function (m) {
+            var pos = m.attributes && m.attributes.position ? m.attributes.position.array : null;
+            if (!pos) return;
+            var geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+            if (m.attributes.normal && m.attributes.normal.array) {
+              geo.setAttribute('normal', new THREE.Float32BufferAttribute(m.attributes.normal.array, 3));
+            }
+            if (m.index && m.index.array) { geo.setIndex(m.index.array); tris += m.index.array.length / 3; }
+            else tris += pos.length / 9;
+            if (!geo.getAttribute('normal')) geo.computeVertexNormals();
+            var mat = new THREE.MeshStandardMaterial({
+              color: colorHex, metalness: 0.25, roughness: 0.55, side: THREE.DoubleSide
+            });
+            var mesh = new THREE.Mesh(geo, mat);
+            if (m.name) mesh.name = m.name;
+            mesh.userData.brepFaces = m.brep_faces || null; // per-face triangle ranges, used by measurement picking
+            meshObjs.push(mesh);
+            rotGroup.add(mesh);
+            try {
+              var lineGeo = null;
+              if (m.brep_faces && m.index && m.index.array) lineGeo = faceBoundaryGeometry(geo, m.brep_faces);
+              if (!lineGeo) lineGeo = new THREE.EdgesGeometry(geo, 28);
+              var line = new THREE.LineSegments(lineGeo, lineMat);
+              line.visible = showEdges;
+              rotGroup.add(line);
+              edges.push(line);
+              mesh.userData.edgeLine = line;
+              line.userData.mesh = mesh;
+            } catch (e) { /* skip oversized geometry */ }
+          });
+          // Solids grouped for the panel: by name when the STEP carries names;
+          // unnamed solids (exports that drop names) fall back to a shape
+          // signature — sorted bbox dims + triangle count — so repeated parts
+          // (switches, keycaps, diodes, ...) still collapse into one row.
+          var solidGroups = [], gmap = {};
+          meshObjs.forEach(function (mesh, mi) {
+            var nm = mesh.name || '';
+            var gk, gname;
+            if (nm) {
+              gk = 'n:' + nm;
+              gname = nm;
+            } else if (!mesh.geometry.getAttribute('position').array.length) {
+              gk = 'u:' + mi;
+              gname = '（名称なし #' + (mi + 1) + '）';
+            } else {
+              var pos = mesh.geometry.getAttribute('position').array;
+              var mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+              for (var vi = 0; vi < pos.length; vi += 3) {
+                for (var vk = 0; vk < 3; vk++) {
+                  if (pos[vi + vk] < mn[vk]) mn[vk] = pos[vi + vk];
+                  if (pos[vi + vk] > mx[vk]) mx[vk] = pos[vi + vk];
+                }
+              }
+              var rawDims = [mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]];
+              var srt = rawDims.slice().sort(function (a, b) { return a - b; });
+              var idx = mesh.geometry.getIndex();
+              var tris = idx ? idx.count / 3 : pos.length / 9;
+              gk = 's:' + srt.map(function (d) { return d.toFixed(2); }).join('x') + '|' + Math.round(tris);
+              gname = '（名称なし ' + rawDims.map(function (d) { return fmt(d, 1); }).join('×') + ' mm）';
+            }
+            var g = gmap[gk];
+            if (!g) {
+              g = { name: gname, meshes: [], hidden: false };
+              gmap[gk] = g;
+              solidGroups.push(g);
+            }
+            g.meshes.push(mesh);
+          });
+          return { rotGroup: rotGroup, tris: Math.round(tris), edges: edges, meshCount: result.meshes.length, meshObjs: meshObjs, solidGroups: solidGroups, lineMat: lineMat };
+        }
+
+        function stepColorOf(result) {
+          for (var i = 0; i < result.meshes.length; i++) {
+            var c = result.meshes[i].color;
+            if (!c) continue;
+            var cr, cg, cb;
+            if (Array.isArray(c)) { cr = c[0]; cg = c[1]; cb = c[2]; }
+            else { cr = c.r; cg = c.g; cb = c.b; }
+            if (typeof cr === 'number' && (cr > 0 || cg > 0 || cb > 0)) {
+              return new THREE.Color(Math.pow(cr, 2.2), Math.pow(cg, 2.2), Math.pow(cb, 2.2)).getHex();
+            }
+          }
+          return null;
+        }
+
+        function sameBytes(a, b) {
+          if (!a || !b || a.byteLength !== b.byteLength) return false;
+          for (var i = 0; i < a.byteLength; i++) if (a[i] !== b[i]) return false;
+          return true;
+        }
+
+        // STEP バイト列のブラウザキャッシュ（Cache API）。撮影モードとキーを
+        // 揃え、モード切替時の再ダウンロードをなくす。版は manifest の sha256。
+        async function fetchStepBuffer(url, sha) {
+          try {
+            if (sha && window.caches) {
+              var cache = await caches.open('step-files-v1');
+              var key = url + '#sha=' + String(sha).slice(0, 16);
+              var hit = await cache.match(key);
+              if (hit) return new Uint8Array(await hit.arrayBuffer());
+              var res = await fetch(url, { cache: 'no-store' });
+              if (!res.ok) throw new Error('fetch ' + res.status);
+              var buf = new Uint8Array(await res.arrayBuffer());
+              var absKey = new URL(key, location.href).href;
+              var absUrl = new URL(url, location.href).href;
+              cache.put(key, new Response(buf.slice())).catch(function () {});
+              cache.keys().then(function (reqs) {
+                reqs.forEach(function (r) {
+                  if (r.url.split('#')[0] === absUrl && r.url !== absKey) cache.delete(r);
+                });
+              }).catch(function () {});
+              return buf;
+            }
+          } catch (e) { /* キャッシュ不可の環境では通常取得に落とす */ }
+          var res2 = await fetch(url, { cache: 'no-store' });
+          if (!res2.ok) throw new Error('fetch ' + res2.status);
+          return new Uint8Array(await res2.arrayBuffer());
+        }
+
+        async function loadFiles(project, names) {
+          if (!names.length) { showToast('ファイルが選択されていません。'); return; }
+          if (assemblyGroup) assemblyGroup.quaternion.identity();
+          // Incremental: drop parts that are no longer selected, keep the rest
+          // and re-parse only files whose bytes actually changed.
+          var wanted = {};
+          names.forEach(function (n) { wanted[project + '/' + n] = true; });
+          for (var di = parts.length - 1; di >= 0; di--) {
+            if (!wanted[parts[di].key]) { disposePart(parts[di]); parts.splice(di, 1); }
+          }
+          var kept = 0, changedAny = false;
+          setBusy(true, 'CADエンジンを初期化しています…');
+          var occt;
+          try { occt = await getOcct(); }
+          catch (e) {
+            setBusy(false);
+            showToast('CADエンジンの読み込みに失敗しました。');
+            setStatus('CADエンジンを読み込めませんでした。', '');
+            return;
+          }
+          for (var i = 0; i < names.length; i++) {
+            var name = names[i];
+            var key = project + '/' + name;
+            var existing = null, existingIdx = -1;
+            for (var k = 0; k < parts.length; k++) {
+              if (parts[k].key === key) { existing = parts[k]; existingIdx = k; break; }
+            }
+            setBusy(true, '取得しています… ' + name);
+            await nextFrame();
+            var buf;
+            try {
+              var url = '/' + encodeURIComponent(project) + '/' + encodeURIComponent(name);
+              var fe = (manifest.projects[project].files || []).filter(function (f) { return f.name === name; })[0];
+              buf = await fetchStepBuffer(url, fe && fe.sha256);
+            } catch (e) {
+              showToast('取得に失敗しました: ' + name);
+              continue;
+            }
+            if (existing && sameBytes(existing.buffer, buf)) { kept++; continue; }
+            setBusy(true, '形状を解析しています… ' + name);
+            await nextFrame();
+            var result;
+            try { result = readWithOcct(occt, 'step', buf); }
+            catch (e) { showToast('解析に失敗しました: ' + name); continue; }
+            if (!result || !result.success || !result.meshes || result.meshes.length === 0) {
+              showToast('形状を取り出せませんでした: ' + name);
+              continue;
+            }
+            var colorHex = existing ? existing.colorHex : stepColorOf(result);
+            if (colorHex === null) colorHex = PALETTE[parts.length % PALETTE.length];
+            var built = buildPartGroup(result, colorHex);
+            var group = new THREE.Group();
+            group.add(built.rotGroup);
+            assemblyGroup.add(group);
+            group.updateMatrixWorld(true);
+            var box = new THREE.Box3().setFromObject(group);
+            var entry = (manifest.projects[project].files || []).filter(function (f) { return f.name === name; })[0];
+            var part = {
+              key: key, project: project, name: name,
+              size: entry ? entry.size : buf.byteLength,
+              buffer: buf, ext: 'step',
+              group: group, rotGroup: built.rotGroup, edges: built.edges, meshObjs: built.meshObjs, solidGroups: built.solidGroups, lineMat: built.lineMat,
+              center: box.getCenter(new THREE.Vector3()), baseBox: box,
+              colorHex: colorHex, tris: built.tris, meshes: built.meshCount,
+              visible: existing ? existing.visible : true
+            };
+            group.visible = part.visible;
+            if (existing) { disposePart(existing); parts.splice(existingIdx, 1, part); }
+            else parts.push(part);
+            changedAny = true;
+          }
+          setBusy(false);
+          afterPartsChanged(changedAny);
+          if (parts.length) setPaneTab('parts');
+          if (parts.length) {
+            if (!changedAny) setStatus('変更はありませんでした（' + parts.length + ' 部品）。', 'ok');
+            else setStatus(parts.length + ' 部品を表示しています。' + (kept ? '（' + kept + ' 件は変更なし）' : ''), 'ok');
+          } else {
+            setStatus('部品を読み込めませんでした。', '');
+          }
+          renderFileList();
+        }
+
+        function disposePart(p) {
+          p.rotGroup.traverse(function (o) {
+            if (o.geometry) o.geometry.dispose();
+            if (o.material) {
+              if (Array.isArray(o.material)) o.material.forEach(function (m) { m.dispose(); });
+              else o.material.dispose();
+            }
+          });
+          assemblyGroup.remove(p.group);
+        }
+        function clearParts() {
+          parts.forEach(disposePart);
+          parts = [];
+          afterPartsChanged(false);
+        }
+
+        /* ================= assembly operations ================= */
+        function assemblyBaseBox() {
+          if (!parts.length) return null;
+          var box = parts[0].baseBox.clone();
+          for (var i = 1; i < parts.length; i++) box.union(parts[i].baseBox);
+          return box;
+        }
+        function afterPartsChanged(refit) {
+          resetMeasureSelection();
+          solidIsolate = null;
+          if (selectedKey && !parts.some(function (p) { return p.key === selectedKey; })) selectedKey = null;
+          applyWireframe();
+          renderPartsPanel();
+          updateStats();
+          applyExplode();
+          applySection();
+          els.secParts.hidden = parts.length === 0;
+          els.secSection.hidden = parts.length === 0;
+          if (refit && parts.length) fitView('iso');
+        }
+        function updateStats() {
+          var box = assemblyBaseBox();
+          if (box) {
+            var size = box.getSize(new THREE.Vector3());
+            els.dimX.textContent = fmt(size.x, 1);
+            els.dimY.textContent = fmt(size.z, 1); // model Y = world Z extent
+            els.dimZ.textContent = fmt(size.y, 1); // model Z (height) = world Y extent
+          } else {
+            els.dimX.textContent = els.dimY.textContent = els.dimZ.textContent = '–';
+          }
+          els.specParts.textContent = parts.length ? String(parts.length) : '—';
+          els.specMeshes.textContent = parts.length
+            ? parts.reduce(function (a, p) { return a + p.meshes; }, 0).toLocaleString('ja-JP') : '—';
+          els.specTris.textContent = parts.length
+            ? parts.reduce(function (a, p) { return a + p.tris; }, 0).toLocaleString('ja-JP') : '—';
+        }
+
+        var EYE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.6 12 5.6 21.5 12 21.5 12 18 18.4 12 18.4 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
+        var EYE_OFF_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.6 12 5.6 21.5 12 21.5 12 18 18.4 12 18.4 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/><path d="M4.5 4.5l15 15"/></svg>';
+        var X_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6 6 18"/></svg>';
+        var ISO_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.4" fill="currentColor" stroke="none"/></svg>';
+        function renderPartsPanel() {
+          els.partList.innerHTML = '';
+          parts.forEach(function (p, idx) {
+            var row = document.createElement('div');
+            row.className = 'part-row' + (p.key === selectedKey ? ' selected' : '');
+            var color = document.createElement('input');
+            color.type = 'color';
+            color.value = '#' + ('000000' + p.colorHex.toString(16)).slice(-6);
+            color.title = '色';
+            color.addEventListener('input', function () {
+              p.colorHex = parseInt(color.value.slice(1), 16);
+              p.rotGroup.traverse(function (o) {
+                if (o.isMesh) o.material.color.setHex(p.colorHex);
+              });
+            });
+            var nm = document.createElement('span');
+            nm.className = 'pname mono'; nm.textContent = p.name; nm.title = p.project + '/' + p.name + '（クリックで選択／解除）';
+            nm.addEventListener('click', function () {
+              selectedKey = (selectedKey === p.key) ? null : p.key;
+              applyMeshVisibility();
+              renderPartsPanel();
+            });
+            var vis = document.createElement('button');
+            vis.type = 'button'; vis.className = 'mini';
+            vis.title = '表示'; vis.setAttribute('aria-label', '表示');
+            vis.innerHTML = p.visible ? EYE_ICON : EYE_OFF_ICON;
+            vis.setAttribute('aria-pressed', p.visible ? 'true' : 'false');
+            vis.addEventListener('click', function () {
+              p.visible = !p.visible;
+              p.group.visible = p.visible;
+              vis.setAttribute('aria-pressed', p.visible ? 'true' : 'false');
+              vis.innerHTML = p.visible ? EYE_ICON : EYE_OFF_ICON;
+            });
+            var rm = document.createElement('button');
+            rm.type = 'button'; rm.className = 'mini';
+            rm.title = '外す'; rm.setAttribute('aria-label', '外す');
+            rm.innerHTML = X_ICON;
+            rm.addEventListener('click', function () {
+              disposePart(p);
+              parts.splice(idx, 1);
+              afterPartsChanged(false);
+              renderFileList();
+              setStatus(parts.length ? parts.length + ' 部品を表示しています。' : '部品がありません。', parts.length ? 'ok' : '');
+            });
+            row.appendChild(color); row.appendChild(nm); row.appendChild(vis); row.appendChild(rm);
+            els.partList.appendChild(row);
+            if (p.solidGroups && p.solidGroups.length > 1) {
+              var head = document.createElement('div');
+              head.className = 'part-solids-head';
+              var tg = document.createElement('button');
+              tg.type = 'button'; tg.className = 'mini';
+              tg.textContent = (p._solidsOpen ? '▾ ' : '▸ ') + '部品 ' + p.solidGroups.length + ' 種';
+              tg.title = 'ソリッド単位の表示切替';
+              tg.addEventListener('click', function () { p._solidsOpen = !p._solidsOpen; renderPartsPanel(); });
+              head.appendChild(tg);
+              els.partList.appendChild(head);
+              if (p._solidsOpen) {
+                p.solidGroups.forEach(function (g) {
+                  var srow = document.createElement('div');
+                  srow.className = 'solid-row' + (g.hidden ? ' off' : '');
+                  var gn = document.createElement('span');
+                  gn.className = 'gname';
+                  gn.textContent = g.name + (g.meshes.length > 1 ? ' ×' + g.meshes.length : '');
+                  gn.title = g.name;
+                  var gv = document.createElement('button');
+                  gv.type = 'button'; gv.className = 'mini';
+                  gv.title = '表示'; gv.setAttribute('aria-label', g.name + ' の表示切替');
+                  gv.innerHTML = g.hidden ? EYE_OFF_ICON : EYE_ICON;
+                  gv.setAttribute('aria-pressed', g.hidden ? 'false' : 'true');
+                  gv.addEventListener('click', function () {
+                    setSolidGroupHidden(g, !g.hidden);
+                    solidIsolate = null; // a manual toggle ends isolate bookkeeping
+                    applyMeshVisibility();
+                    renderPartsPanel();
+                  });
+                  var iso = document.createElement('button');
+                  iso.type = 'button';
+                  iso.className = 'mini' + ((solidIsolate && solidIsolate.group === g) ? ' iso-on' : '');
+                  iso.title = '単独表示'; iso.setAttribute('aria-label', g.name + ' を単独表示');
+                  iso.innerHTML = ISO_ICON;
+                  iso.setAttribute('aria-pressed', (solidIsolate && solidIsolate.group === g) ? 'true' : 'false');
+                  iso.addEventListener('click', function () { toggleSolidIsolate(g); });
+                  srow.appendChild(gn); srow.appendChild(gv); srow.appendChild(iso);
+                  els.partList.appendChild(srow);
+                });
+              }
+            }
+          });
+        }
+
+        function applyExplode() {
+          var box = assemblyBaseBox();
+          if (!box) return;
+          var c = box.getCenter(new THREE.Vector3());
+          parts.forEach(function (p) {
+            var dir = p.center.clone().sub(c);
+            p.group.position.copy(dir.multiplyScalar(explodeT));
+          });
+        }
+
+        /* ---- section (clipping), axes are MODEL axes (X width / Y depth / Z height) ---- */
+        function sectionRange() {
+          var box = assemblyBaseBox();
+          if (!box) return null;
+          if (section.axis === 'x') return [box.min.x, box.max.x];
+          if (section.axis === 'y') return [-box.max.z, -box.min.z];
+          return [box.min.y, box.max.y];
+        }
+        function applySection() {
+          var planes = [];
+          var label = '—';
+          if (section.enabled && parts.length) {
+            var range = sectionRange();
+            var v = range[0] + section.t * (range[1] - range[0]);
+            label = fmt(v, 1) + ' mm';
+            var n, c;
+            if (section.axis === 'x') {
+              if (!section.flipped) { n = new THREE.Vector3(-1, 0, 0); c = v; }
+              else { n = new THREE.Vector3(1, 0, 0); c = -v; }
+            } else if (section.axis === 'y') {
+              if (!section.flipped) { n = new THREE.Vector3(0, 0, 1); c = v; }
+              else { n = new THREE.Vector3(0, 0, -1); c = -v; }
+            } else {
+              if (!section.flipped) { n = new THREE.Vector3(0, -1, 0); c = v; }
+              else { n = new THREE.Vector3(0, 1, 0); c = -v; }
+            }
+            planes = [new THREE.Plane(n, c)];
+            // The plane above is in model space; bring it into world space
+            // under the current model rotation so the cut follows the model.
+            if (assemblyGroup) {
+              planes[0].applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(assemblyGroup.quaternion));
+            }
+          }
+          parts.forEach(function (p) {
+            p.rotGroup.traverse(function (o) {
+              if ((o.isMesh || o.isLineSegments) && o.material) o.material.clippingPlanes = planes;
+            });
+          });
+          measureApplyPlanes(planes);
+          document.getElementById('val-section').textContent = section.enabled ? label : '—';
+        }
+
+        /* ================= view ================= */
+        function resetControls() {
+          // OrbitControls keeps leftover pan/orbit momentum (damping) inside the
+          // instance; after a programmatic camera snap it would keep nudging the
+          // camera off-axis. A fresh instance starts with zero momentum.
+          // The target MUST be carried over: a new instance starts with its
+          // target at (0,0,0), which used to yank every view snap to the origin.
+          var old = controls;
+          var t = old ? old.target.clone() : new THREE.Vector3();
+          controls = new THREE.OrbitControls(camera, canvas);
+          controls.target.copy(t);
+          controls.enableDamping = true;
+          controls.dampingFactor = 0.08;
+          controls.autoRotateSpeed = 1.6;
+          controls.autoRotate = spinOn;
+          if (old && old.dispose) old.dispose();
+        }
+        function viewDir(dir) {
+          if (dir === 'top') return new THREE.Vector3(0, 1, 0.0001).normalize();
+          if (dir === 'bottom') return new THREE.Vector3(0, -1, 0.0001).normalize();
+          if (dir === 'front') return new THREE.Vector3(0, 0, 1);
+          if (dir === 'back') return new THREE.Vector3(0, 0, -1);
+          if (dir === 'left') return new THREE.Vector3(-1, 0, 0);
+          if (dir === 'right') return new THREE.Vector3(1, 0, 0);
+          return new THREE.Vector3(1, 0.75, 1).normalize();
+        }
+        function setView(dir) {
+          if (!parts.length) return;
+          var offset = camera.position.clone().sub(controls.target);
+          var len = offset.length();
+          if (!isFinite(len) || len <= 0) { fitView(dir); return; }
+          // The target (the detail being inspected) and the distance stay
+          // exactly as they are; only the viewing direction snaps to the
+          // axis, so the camera orbits around the point under inspection.
+          // resetControls kills leftover momentum so the snap is not
+          // dragged off-axis afterwards.
+          resetControls();
+          camera.position.copy(controls.target).add(viewDir(dir).multiplyScalar(len));
+          controls.update();
+        }
+        function fitView(dir) {
+          if (!parts.length) return;
+          resetControls();
+          var box = new THREE.Box3().setFromObject(assemblyGroup);
+          var center = box.getCenter(new THREE.Vector3());
+          var size = box.getSize(new THREE.Vector3());
+          var maxDim = Math.max(size.x, size.y, size.z, 1);
+          var dist = maxDim * 2.1;
+          controls.target.copy(center);
+          var d = viewDir(dir).multiplyScalar(dist);
+          camera.position.copy(center).add(d);
+          camera.near = Math.max(dist / 1000, 0.05);
+          camera.far = dist * 40;
+          camera.updateProjectionMatrix();
+          var g = Math.max(200, Math.ceil(maxDim * 3 / 100) * 100);
+          scene.remove(gridHelper);
+          gridHelper = new THREE.GridHelper(g, 40, 0x8a8f99, 0x43464d);
+          gridHelper.material.transparent = true;
+          gridHelper.material.opacity = 0.5;
+          var base = assemblyBaseBox();
+          gridHelper.position.y = (base ? base.min.y : box.min.y) - 0.01;
+          gridHelper.visible = showGrid;
+          scene.add(gridHelper);
+          controls.update();
+        }
+
+        async function reparseAll() {
+          if (!parts.length) return;
+          var occt = await getOcct();
+          setBusy(true, '精度を変更して再解析しています…');
+          await nextFrame();
+          for (var i = 0; i < parts.length; i++) {
+            var p = parts[i];
+            var result;
+            try { result = readWithOcct(occt, p.ext, p.buffer); }
+            catch (e) { continue; }
+            if (!result || !result.success) continue;
+            var built = buildPartGroup(result, p.colorHex);
+            // swap rotGroup contents
+            while (p.rotGroup.children.length) {
+              var ch = p.rotGroup.children.pop();
+              if (ch.geometry) ch.geometry.dispose();
+              if (ch.material) ch.material.dispose();
+              p.rotGroup.remove(ch);
+            }
+            var newRot = built.rotGroup;
+            while (newRot.children.length) p.rotGroup.add(newRot.children[0]);
+            p.edges = built.edges;
+            p.tris = built.tris;
+            p.meshes = built.meshCount;
+            p.group.visible = p.visible;
+            if (!showEdges) p.edges.forEach(function (l) { l.visible = false; });
+          }
+          setBusy(false);
+          afterPartsChanged(false);
+          setStatus(parts.length + ' 部品を表示しています。', 'ok');
+        }
+
+        /* ================= UI wiring ================= */
+        function bindToggle(id, initial, onChange) {
+          var b = document.getElementById(id);
+          b.setAttribute('aria-pressed', initial ? 'true' : 'false');
+          b.addEventListener('click', function () {
+            var now = b.getAttribute('aria-pressed') !== 'true';
+            b.setAttribute('aria-pressed', now ? 'true' : 'false');
+            onChange(now);
+          });
+        }
+        document.getElementById('view-iso').addEventListener('click', function () { setView('iso'); });
+        document.getElementById('view-top').addEventListener('click', function () { setView('top'); });
+        document.getElementById('view-bottom').addEventListener('click', function () { setView('bottom'); });
+        document.getElementById('view-front').addEventListener('click', function () { setView('front'); });
+        document.getElementById('view-back').addEventListener('click', function () { setView('back'); });
+        document.getElementById('view-left').addEventListener('click', function () { setView('left'); });
+        document.getElementById('view-right').addEventListener('click', function () { setView('right'); });
+        document.getElementById('view-fit').addEventListener('click', function () { fitView('iso'); });
+        bindToggle('tgl-edges', true, function (on) {
+          showEdges = on;
+          applyMeshVisibility();
+        });
+        // Wireframe here means an edges-only view: hide the solid meshes and
+        // show the feature edges (not the tessellation triangles).
+        // Per-solid visibility (solidHidden) composes with the wireframe state
+        // in this one place so every toggle path stays consistent.
+        var wireOn = false;
+        var solidIsolate = null;
+        var selectedKey = null; // key (project/name) of the highlighted part file, or null = no selection
+        function applyMeshVisibility() {
+          parts.forEach(function (p) {
+            var isSel = !!selectedKey && p.key === selectedKey;
+            if (p.lineMat) {
+              p.lineMat.color.setHex(isSel ? 0x39d353 : 0xe8eaee);
+              // With a selection active, unselected parts fade right back so
+              // the green stands out; with no selection, normal strength.
+              p.lineMat.opacity = isSel ? 1.0 : (selectedKey ? (wireOn ? 0.28 : 0.18) : (wireOn ? 1.0 : 0.65));
+            }
+            p.meshObjs.forEach(function (m) {
+              var hid = !!m.userData.solidHidden;
+              m.visible = !wireOn && !hid;
+              if (m.material && m.material.emissive) m.material.emissive.setHex(isSel ? 0x144d22 : 0x000000);
+              if (m.userData.edgeLine) m.userData.edgeLine.visible = (wireOn || showEdges) && !hid;
+            });
+          });
+        }
+        function applyWireframe() { applyMeshVisibility(); }
+        function setSolidGroupHidden(g, hid) {
+          g.hidden = hid;
+          g.meshes.forEach(function (m) { m.userData.solidHidden = hid; });
+        }
+        // Isolate: show only this solid group; toggling it again restores the
+        // visibility snapshot taken when isolate started.
+        function toggleSolidIsolate(group) {
+          if (solidIsolate && solidIsolate.group === group) {
+            solidIsolate.snapshot.forEach(function (s) { setSolidGroupHidden(s.group, s.hidden); });
+            solidIsolate = null;
+          } else {
+            if (solidIsolate) {
+              solidIsolate.snapshot.forEach(function (s) { setSolidGroupHidden(s.group, s.hidden); });
+            }
+            var snap = [];
+            parts.forEach(function (p) {
+              (p.solidGroups || []).forEach(function (g) { snap.push({ group: g, hidden: g.hidden }); });
+            });
+            solidIsolate = { group: group, snapshot: snap };
+            parts.forEach(function (p) {
+              (p.solidGroups || []).forEach(function (g) { setSolidGroupHidden(g, g !== group); });
+            });
+          }
+          applyMeshVisibility();
+          renderPartsPanel();
+        }
+        bindToggle('tgl-wire', false, function (on) { wireOn = on; applyWireframe(); });
+        bindToggle('tgl-grid', true, function (on) {
+          showGrid = on;
+          if (gridHelper) gridHelper.visible = on;
+        });
+        bindToggle('tgl-axes', true, function (on) { showAxes = on; });
+        bindToggle('tgl-spin', false, function (on) { spinOn = on; controls.autoRotate = on; });
+
+        // Model rotation: turn the model itself (90-degree steps about the
+        // world X / Y axes, premultiplied so every press is a world-axis
+        // turn) instead of the camera, so the side that comes to the front
+        // catches the fixed scene lights.
+        function frontFaceName() {
+          var d = new THREE.Vector3(0, 0, 1).applyQuaternion(assemblyGroup.quaternion.clone().invert());
+          var ax = Math.abs(d.x), ay = Math.abs(d.y), az = Math.abs(d.z);
+          if (az >= ax && az >= ay) return d.z > 0 ? '正面' : '背面';
+          if (ax >= ay) return d.x > 0 ? '右側面' : '左側面';
+          return d.y > 0 ? '上面' : '底面';
+        }
+        function rotateModel(axis, delta) {
+          if (!assemblyGroup || !parts.length) { showToast('モデルを読み込んでから回転できます。'); return; }
+          var step = new THREE.Quaternion().setFromAxisAngle(axis === 'y' ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0), delta * Math.PI / 2);
+          assemblyGroup.quaternion.premultiply(step);
+          if (section.enabled) applySection();
+          setStatus('モデルを回転しました。いま正面を向いているのはモデルの' + frontFaceName() + 'です。', 'ok');
+        }
+        document.getElementById('btn-rot-l').addEventListener('click', function () { rotateModel('y', 1); });
+        document.getElementById('btn-rot-r').addEventListener('click', function () { rotateModel('y', -1); });
+        document.getElementById('btn-rot-f').addEventListener('click', function () { rotateModel('x', 1); });
+        document.getElementById('btn-rot-b').addEventListener('click', function () { rotateModel('x', -1); });
+        document.getElementById('sel-precision').addEventListener('change', function () { reparseAll(); });
+
+        els.project.addEventListener('change', renderFileList);
+        document.getElementById('btn-load').addEventListener('click', function () {
+          loadFiles(els.project.value, checkedFiles());
+        });
+        document.getElementById('mode-photo').addEventListener('click', function () {
+          var q = new URLSearchParams();
+          var files = checkedFiles();
+          var project = els.project.value;
+          if (!files.length && parts.length) {
+            project = parts[parts.length - 1].project;
+            var seen = {};
+            parts.forEach(function (p) {
+              if (p.project !== project) return;
+              if (!seen[p.name]) { seen[p.name] = true; files.push(p.name); }
+            });
+          }
+          if (project && files.length) {
+            q.set('p', project);
+            files.forEach(function (f) { q.append('f', f); });
+          }
+          var s = q.toString();
+          window.location.href = 'photo.html' + (s ? '?' + s : '');
+        });
+        // 棚の最新状態を取り直してファイル一覧だけを更新する（読み込み済みの
+        // モデルやカメラには触らない）。チェック状態は維持する。
+        function refreshShelf() {
+          var curProject = els.project.value;
+          var curChecked = checkedFiles();
+          var oldNames = manifest && manifest.projects && manifest.projects[curProject] && manifest.projects[curProject].files
+            ? manifest.projects[curProject].files.map(function (f) { return f.name; }) : [];
+          fetchManifest().then(function (m) {
+            var changed = manifestUpdatedAt && m.updatedAt !== manifestUpdatedAt;
+            manifest = m;
+            manifestUpdatedAt = m.updatedAt;
+            renderProjectSelect(curProject, curChecked);
+            var newNames = m.projects && m.projects[curProject] && m.projects[curProject].files
+              ? m.projects[curProject].files.map(function (f) { return f.name; })
+                .filter(function (n) { return oldNames.indexOf(n) < 0; }) : [];
+            if (newNames.length) showToast('新しいファイルが ' + newNames.length + ' 件あります: ' + newNames.join(', '), true);
+            else if (changed) showToast('棚が更新されています（このプロジェクトに新しいファイルはありません）。', true);
+            else showToast('棚は最新のままです。', true);
+          }).catch(function () { showToast('棚の情報を取得できませんでした。'); });
+        }
+        document.getElementById('btn-refresh-shelf').addEventListener('click', refreshShelf);
+
+        document.getElementById('rng-explode').addEventListener('input', function (e) {
+          explodeT = Number(e.target.value) / 100;
+          document.getElementById('val-explode').textContent = e.target.value + '%';
+          applyExplode();
+        });
+
+        document.getElementById('chk-section').addEventListener('change', function (e) {
+          section.enabled = e.target.checked;
+          applySection();
+        });
+        ['x', 'y', 'z'].forEach(function (ax) {
+          document.getElementById('axis-' + ax).addEventListener('click', function () {
+            section.axis = ax;
+            ['x', 'y', 'z'].forEach(function (a) {
+              document.getElementById('axis-' + a).setAttribute('aria-pressed', a === ax ? 'true' : 'false');
+            });
+            applySection();
+          });
+        });
+        document.getElementById('rng-section').addEventListener('input', function (e) {
+          section.t = Number(e.target.value) / 1000;
+          applySection();
+        });
+        document.getElementById('btn-flip').addEventListener('click', function () {
+          section.flipped = !section.flipped;
+          applySection();
+        });
+
+        /* ================= measure (distance between two elements) =================
+           Pick two elements — a BRep face (via the mesh's brep_faces triangle
+           ranges) or an edge (EdgesGeometry segments chained at smooth
+           vertices) — and report the minimum distance between them plus the
+           per-axis components of the closest-point pair. Everything is
+           computed in MODEL coordinates (explode offsets excluded) on the
+           tessellation at the current precision. */
+        var MS_COL1 = '#ff7a00', MS_COL2 = '#00a0e9';
+        var measure = { active: false, sel: [], result: null, overlays: [], group: null, downPos: null };
+        var msEls = {
+          btn: document.getElementById('tgl-measure'),
+          sec: document.getElementById('sec-measure'),
+          el1: document.getElementById('ms-el1'),
+          el2: document.getElementById('ms-el2'),
+          resultBox: document.getElementById('ms-result'),
+          dist: document.getElementById('ms-dist'),
+          dx: document.getElementById('ms-dx'),
+          dy: document.getElementById('ms-dy'),
+          dz: document.getElementById('ms-dz'),
+          pts: document.getElementById('ms-pts'),
+          label: document.getElementById('ms-label')
+        };
+
+        function msSub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
+        function msDot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+        function msCross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+        function msDist2(a, b) { var d = msSub(a, b); return msDot(d, d); }
+        function msClamp01(v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
+        function msNorm(a) { var l = Math.sqrt(msDot(a, a)) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
+
+        function msPtSeg(p, a, b) {
+          var ab = msSub(b, a), ap = msSub(p, a);
+          var den = msDot(ab, ab);
+          var t = den > 1e-12 ? msClamp01(msDot(ap, ab) / den) : 0;
+          var pt = [a[0] + ab[0] * t, a[1] + ab[1] * t, a[2] + ab[2] * t];
+          return { d2: msDist2(p, pt), pt: pt };
+        }
+        // Closest points between segments p1q1 and p2q2 (Ericson 5.1.9).
+        function msSegSeg(p1, q1, p2, q2) {
+          var d1 = msSub(q1, p1), d2 = msSub(q2, p2), r = msSub(p1, p2);
+          var a = msDot(d1, d1), e = msDot(d2, d2), f = msDot(d2, r);
+          var s = 0, t = 0;
+          if (a <= 1e-12 && e <= 1e-12) { s = 0; t = 0; }
+          else if (a <= 1e-12) { t = msClamp01(f / e); }
+          else if (e <= 1e-12) { s = msClamp01(-msDot(d1, r) / a); }
+          else {
+            var c = msDot(d1, r), b = msDot(d1, d2), den = a * e - b * b;
+            s = den > 1e-12 ? msClamp01((b * f - c * e) / den) : 0;
+            t = e > 1e-12 ? (b * s + f) / e : 0;
+            if (t < 0) { t = 0; s = msClamp01(-c / a); }
+            else if (t > 1) { t = 1; s = msClamp01((b - c) / a); }
+          }
+          var pa = [p1[0] + d1[0] * s, p1[1] + d1[1] * s, p1[2] + d1[2] * s];
+          var pb = [p2[0] + d2[0] * t, p2[1] + d2[1] * t, p2[2] + d2[2] * t];
+          return { d2: msDist2(pa, pb), pa: pa, pb: pb };
+        }
+        // Closest point on triangle abc to p (Ericson 5.1.5).
+        function msPtTri(p, a, b, c) {
+          var ab = msSub(b, a), ac = msSub(c, a), ap = msSub(p, a);
+          var d1 = msDot(ab, ap), d2 = msDot(ac, ap);
+          if (d1 <= 0 && d2 <= 0) return { d2: msDist2(p, a), pt: a };
+          var bp = msSub(p, b);
+          var d3 = msDot(ab, bp), d4 = msDot(ac, bp);
+          if (d3 >= 0 && d4 <= d3) return { d2: msDist2(p, b), pt: b };
+          var vc = d1 * d4 - d3 * d2;
+          if (vc <= 0 && d1 >= 0 && d3 <= 0) {
+            var v = d1 / (d1 - d3);
+            var pt1 = [a[0] + ab[0] * v, a[1] + ab[1] * v, a[2] + ab[2] * v];
+            return { d2: msDist2(p, pt1), pt: pt1 };
+          }
+          var cp = msSub(p, c);
+          var d5 = msDot(ab, cp), d6 = msDot(ac, cp);
+          if (d6 >= 0 && d5 <= d6) return { d2: msDist2(p, c), pt: c };
+          var vb = d5 * d2 - d1 * d6;
+          if (vb <= 0 && d2 >= 0 && d6 <= 0) {
+            var w = d2 / (d2 - d6);
+            var pt2 = [a[0] + ac[0] * w, a[1] + ac[1] * w, a[2] + ac[2] * w];
+            return { d2: msDist2(p, pt2), pt: pt2 };
+          }
+          var va = d3 * d6 - d5 * d4;
+          if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0) {
+            var w2 = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+            var bc = msSub(c, b);
+            var pt3 = [b[0] + bc[0] * w2, b[1] + bc[1] * w2, b[2] + bc[2] * w2];
+            return { d2: msDist2(p, pt3), pt: pt3 };
+          }
+          var den = 1 / (va + vb + vc);
+          var vv = vb * den, ww = vc * den;
+          var pt4 = [a[0] + ab[0] * vv + ac[0] * ww, a[1] + ab[1] * vv + ac[1] * ww, a[2] + ab[2] * vv + ac[2] * ww];
+          return { d2: msDist2(p, pt4), pt: pt4 };
+        }
+        // Segment vs triangle crossing point, or null (Moller-Trumbore).
+        function msSegTriHit(p, q, a, b, c) {
+          var e1 = msSub(b, a), e2 = msSub(c, a), d = msSub(q, p);
+          var pv = msCross(d, e2);
+          var det = msDot(e1, pv);
+          if (Math.abs(det) < 1e-12) return null;
+          var inv = 1 / det;
+          var tv = msSub(p, a);
+          var u = msDot(tv, pv) * inv;
+          if (u < -1e-9 || u > 1 + 1e-9) return null;
+          var qv = msCross(tv, e1);
+          var v = msDot(d, qv) * inv;
+          if (v < -1e-9 || u + v > 1 + 1e-9) return null;
+          var t = msDot(e2, qv) * inv;
+          if (t < -1e-9 || t > 1 + 1e-9) return null;
+          return [p[0] + d[0] * t, p[1] + d[1] * t, p[2] + d[2] * t];
+        }
+        // Closest points between triangles A and B (arrays of 3 points).
+        function msTriTri(A, B) {
+          var i, j, r;
+          var eA = [[A[0], A[1]], [A[1], A[2]], [A[2], A[0]]];
+          var eB = [[B[0], B[1]], [B[1], B[2]], [B[2], B[0]]];
+          for (i = 0; i < 3; i++) { var h = msSegTriHit(eA[i][0], eA[i][1], B[0], B[1], B[2]); if (h) return { d2: 0, pa: h, pb: h }; }
+          for (i = 0; i < 3; i++) { var h2 = msSegTriHit(eB[i][0], eB[i][1], A[0], A[1], A[2]); if (h2) return { d2: 0, pa: h2, pb: h2 }; }
+          var best = { d2: Infinity, pa: A[0], pb: B[0] };
+          for (i = 0; i < 3; i++) { r = msPtTri(A[i], B[0], B[1], B[2]); if (r.d2 < best.d2) best = { d2: r.d2, pa: A[i], pb: r.pt }; }
+          for (i = 0; i < 3; i++) { r = msPtTri(B[i], A[0], A[1], A[2]); if (r.d2 < best.d2) best = { d2: r.d2, pa: r.pt, pb: B[i] }; }
+          for (i = 0; i < 3; i++) for (j = 0; j < 3; j++) {
+            r = msSegSeg(eA[i][0], eA[i][1], eB[j][0], eB[j][1]);
+            if (r.d2 < best.d2) best = r;
+          }
+          return best;
+        }
+        // Closest points between segment pq and triangle A; pa is on the segment.
+        function msSegTri(p, q, A) {
+          var h = msSegTriHit(p, q, A[0], A[1], A[2]);
+          if (h) return { d2: 0, pa: h, pb: h };
+          var r = msPtTri(p, A[0], A[1], A[2]);
+          var best = { d2: r.d2, pa: p, pb: r.pt };
+          r = msPtTri(q, A[0], A[1], A[2]);
+          if (r.d2 < best.d2) best = { d2: r.d2, pa: q, pb: r.pt };
+          var eA = [[A[0], A[1]], [A[1], A[2]], [A[2], A[0]]];
+          for (var i = 0; i < 3; i++) {
+            r = msSegSeg(p, q, eA[i][0], eA[i][1]);
+            if (r.d2 < best.d2) best = r;
+          }
+          return best;
+        }
+        function msBoxBoxD2(aMn, aMx, bMn, bMx) {
+          var d2 = 0;
+          for (var k = 0; k < 3; k++) {
+            var d = 0;
+            if (aMx[k] < bMn[k]) d = bMn[k] - aMx[k];
+            else if (bMx[k] < aMn[k]) d = aMn[k] - bMx[k];
+            d2 += d * d;
+          }
+          return d2;
+        }
+        // BVH over a flat triangle soup (9 numbers per triangle).
+        function msBuildBVH(tris) {
+          var n = Math.floor(tris.length / 9);
+          var idx = new Uint32Array(n);
+          var cent = new Float32Array(n * 3);
+          var i, k;
+          for (i = 0; i < n; i++) {
+            idx[i] = i;
+            for (k = 0; k < 3; k++) {
+              cent[i * 3 + k] = (tris[i * 9 + k] + tris[i * 9 + 3 + k] + tris[i * 9 + 6 + k]) / 3;
+            }
+          }
+          var nodes = [];
+          function build(start, count) {
+            var mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+            for (var j = start; j < start + count; j++) {
+              var ii = idx[j];
+              for (var k2 = 0; k2 < 3; k2++) {
+                var x = tris[ii * 9 + k2 * 3], y = tris[ii * 9 + k2 * 3 + 1], z = tris[ii * 9 + k2 * 3 + 2];
+                if (x < mn[0]) mn[0] = x; if (x > mx[0]) mx[0] = x;
+                if (y < mn[1]) mn[1] = y; if (y > mx[1]) mx[1] = y;
+                if (z < mn[2]) mn[2] = z; if (z > mx[2]) mx[2] = z;
+              }
+            }
+            var node = { min: mn, max: mx, left: -1, right: -1, start: start, count: count };
+            var ni = nodes.length;
+            nodes.push(node);
+            if (count <= 8) return ni;
+            var ax = 0, ext = mx[0] - mn[0];
+            if (mx[1] - mn[1] > ext) { ax = 1; ext = mx[1] - mn[1]; }
+            if (mx[2] - mn[2] > ext) ax = 2;
+            if (ext <= 1e-12) return ni;
+            var sub = Array.prototype.slice.call(idx, start, start + count);
+            sub.sort(function (a, b) { return cent[a * 3 + ax] - cent[b * 3 + ax]; });
+            idx.set(sub, start);
+            var mid = start + (count >> 1);
+            node.left = build(start, mid - start);
+            node.right = build(mid, start + count - mid);
+            node.count = 0;
+            return ni;
+          }
+          if (n) build(0, n);
+          return { tris: tris, idx: idx, nodes: nodes };
+        }
+        function msTriAt(bvh, j, out) {
+          var ii = bvh.idx[j], t = bvh.tris, o = ii * 9;
+          out[0] = [t[o], t[o + 1], t[o + 2]];
+          out[1] = [t[o + 3], t[o + 4], t[o + 5]];
+          out[2] = [t[o + 6], t[o + 7], t[o + 8]];
+        }
+        function msClosestFaceFace(A, B) {
+          var best = { d2: Infinity, pa: null, pb: null };
+          var ta = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], tb = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+          var stack = [[0, 0]];
+          while (stack.length) {
+            var pr = stack.pop(), na = A.nodes[pr[0]], nb = B.nodes[pr[1]];
+            if (!na || !nb) continue;
+            if (msBoxBoxD2(na.min, na.max, nb.min, nb.max) > best.d2) continue;
+            if (na.count > 0 && nb.count > 0) {
+              for (var i = na.start; i < na.start + na.count; i++) {
+                msTriAt(A, i, ta);
+                for (var j = nb.start; j < nb.start + nb.count; j++) {
+                  msTriAt(B, j, tb);
+                  var r = msTriTri(ta, tb);
+                  if (r.d2 < best.d2) best = r;
+                }
+              }
+            } else if (na.count > 0) { stack.push([pr[0], nb.left]); stack.push([pr[0], nb.right]); }
+            else if (nb.count > 0) { stack.push([na.left, pr[1]]); stack.push([na.right, pr[1]]); }
+            else {
+              stack.push([na.left, nb.left]); stack.push([na.left, nb.right]);
+              stack.push([na.right, nb.left]); stack.push([na.right, nb.right]);
+            }
+          }
+          return best;
+        }
+        // Closest between a segment soup (6 per segment) and a face BVH.
+        // Returned pa is on a segment, pb on the face.
+        function msClosestSegsToBVH(segs, bvh) {
+          var best = { d2: Infinity, pa: null, pb: null };
+          var tri = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+          for (var s = 0; s + 5 < segs.length; s += 6) {
+            var p = [segs[s], segs[s + 1], segs[s + 2]], q = [segs[s + 3], segs[s + 4], segs[s + 5]];
+            var mn = [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.min(p[2], q[2])];
+            var mx = [Math.max(p[0], q[0]), Math.max(p[1], q[1]), Math.max(p[2], q[2])];
+            var stack = [0];
+            while (stack.length) {
+              var node = bvh.nodes[stack.pop()];
+              if (!node) continue;
+              if (msBoxBoxD2(node.min, node.max, mn, mx) > best.d2) continue;
+              if (node.count > 0) {
+                for (var j = node.start; j < node.start + node.count; j++) {
+                  msTriAt(bvh, j, tri);
+                  var r = msSegTri(p, q, tri);
+                  if (r.d2 < best.d2) best = r;
+                }
+              } else { stack.push(node.left); stack.push(node.right); }
+            }
+          }
+          return best;
+        }
+        function msClosestSegsSegs(A, B) {
+          var best = { d2: Infinity, pa: null, pb: null };
+          for (var i = 0; i + 5 < A.length; i += 6) {
+            for (var j = 0; j + 5 < B.length; j += 6) {
+              var r = msSegSeg(
+                [A[i], A[i + 1], A[i + 2]], [A[i + 3], A[i + 4], A[i + 5]],
+                [B[j], B[j + 1], B[j + 2]], [B[j + 3], B[j + 4], B[j + 5]]);
+              if (r.d2 < best.d2) best = r;
+            }
+          }
+          return best;
+        }
+        // Dispatch; the result's pa is on e1 and pb on e2.
+        function msCompute(e1, e2) {
+          if (e1.kind === 'face' && !e1.bvh) e1.bvh = msBuildBVH(e1.tris);
+          if (e2.kind === 'face' && !e2.bvh) e2.bvh = msBuildBVH(e2.tris);
+          if (e1.kind === 'face' && e2.kind === 'face') return msClosestFaceFace(e1.bvh, e2.bvh);
+          if (e1.kind === 'edge' && e2.kind === 'face') return msClosestSegsToBVH(e1.segs, e2.bvh);
+          if (e1.kind === 'face' && e2.kind === 'edge') {
+            var r = msClosestSegsToBVH(e2.segs, e1.bvh);
+            return { d2: r.d2, pa: r.pb, pb: r.pa };
+          }
+          return msClosestSegsSegs(e1.segs, e2.segs);
+        }
+        // Triangle soup (model coords) for one BRep face of a mesh.
+        function msFaceTris(mesh, faceIdx) {
+          var geo = mesh.geometry;
+          var pos = geo.getAttribute('position').array;
+          var index = geo.getIndex() ? geo.getIndex().array : null;
+          var total = index ? index.length / 3 : pos.length / 9;
+          var t0 = 0, t1 = total - 1;
+          var faces = mesh.userData.brepFaces;
+          if (faces && faces[faceIdx]) { t0 = faces[faceIdx].first; t1 = faces[faceIdx].last; }
+          var out = new Float32Array(Math.max(0, (t1 - t0 + 1) * 9));
+          for (var t = t0; t <= t1; t++) {
+            var o = (t - t0) * 9;
+            for (var k = 0; k < 3; k++) {
+              var vi = index ? index[t * 3 + k] : t * 3 + k;
+              out[o + k * 3] = pos[vi * 3];
+              out[o + k * 3 + 1] = pos[vi * 3 + 1];
+              out[o + k * 3 + 2] = pos[vi * 3 + 2];
+            }
+          }
+          return out;
+        }
+        // Chain a part's EdgesGeometry segments into edge elements: segments
+        // joined at a shared vertex belong to one chain while the turn angle
+        // stays <= 40 degrees (arcs stay whole, sharp corners split).
+        function msPartChains(part) {
+          if (part._msChains) return part._msChains;
+          var raw = [];
+          part.edges.forEach(function (line, li) {
+            var arr = line.geometry.getAttribute('position').array;
+            for (var i = 0; i + 5 < arr.length; i += 6) {
+              raw.push({ a: [arr[i], arr[i + 1], arr[i + 2]], b: [arr[i + 3], arr[i + 4], arr[i + 5]], used: false, src: li });
+            }
+          });
+          function key(p) { return Math.round(p[0] * 1e4) + ',' + Math.round(p[1] * 1e4) + ',' + Math.round(p[2] * 1e4); }
+          var adj = new Map();
+          raw.forEach(function (s, si) {
+            [[s.a, 0], [s.b, 1]].forEach(function (pr) {
+              var k = key(pr[0]);
+              if (!adj.has(k)) adj.set(k, []);
+              adj.get(k).push({ seg: si, end: pr[1] });
+            });
+          });
+          var COS40 = Math.cos(40 * Math.PI / 180);
+          function extend(chain, forward) {
+            for (;;) {
+              var tip = forward ? chain[chain.length - 1] : chain[0];
+              var tipPt = forward ? tip.b : tip.a;
+              var inDir = forward ? msNorm(msSub(tip.b, tip.a)) : msNorm(msSub(tip.a, tip.b));
+              var cands = adj.get(key(tipPt)) || [];
+              var bestO = null, bestSeg = null, bestCos = COS40;
+              for (var ci = 0; ci < cands.length; ci++) {
+                var cand = raw[cands[ci].seg];
+                if (cand.used) continue;
+                var o;
+                if (forward) o = cands[ci].end === 0 ? { a: cand.a, b: cand.b, src: cand.src } : { a: cand.b, b: cand.a, src: cand.src };
+                else o = cands[ci].end === 0 ? { a: cand.b, b: cand.a, src: cand.src } : { a: cand.a, b: cand.b, src: cand.src };
+                var cs = msDot(inDir, msNorm(msSub(o.b, o.a)));
+                if (cs > bestCos) { bestCos = cs; bestO = o; bestSeg = cand; }
+              }
+              if (!bestO) return;
+              bestSeg.used = true;
+              if (forward) {
+                chain.push(bestO);
+                if (key(bestO.b) === key(chain[0].a)) return;
+              } else {
+                chain.unshift(bestO);
+                if (key(bestO.a) === key(chain[chain.length - 1].b)) return;
+              }
+            }
+          }
+          var chains = [];
+          raw.forEach(function (s0) {
+            if (s0.used) return;
+            s0.used = true;
+            var chain = [{ a: s0.a, b: s0.b, src: s0.src }];
+            extend(chain, true);
+            extend(chain, false);
+            var flat = new Float32Array(chain.length * 6);
+            var srcArr = new Uint32Array(chain.length);
+            var len = 0;
+            chain.forEach(function (sg, i) {
+              flat[i * 6] = sg.a[0]; flat[i * 6 + 1] = sg.a[1]; flat[i * 6 + 2] = sg.a[2];
+              flat[i * 6 + 3] = sg.b[0]; flat[i * 6 + 4] = sg.b[1]; flat[i * 6 + 5] = sg.b[2];
+              srcArr[i] = sg.src || 0;
+              len += Math.sqrt(msDist2(sg.a, sg.b));
+            });
+            chains.push({ segs: flat, length: len, src: srcArr });
+          });
+          part._msChains = chains;
+          return chains;
+        }
+        function msSectionPlaneWorld() {
+          if (!section.enabled) return null;
+          var found = null;
+          parts.forEach(function (p) {
+            p.rotGroup.traverse(function (o) {
+              if (!found && o.isMesh && o.material && o.material.clippingPlanes && o.material.clippingPlanes.length) {
+                found = o.material.clippingPlanes[0];
+              }
+            });
+          });
+          return found;
+        }
+        function msPickFace(nx, ny) {
+          if (wireOn) return null; // edges-only view: faces are not pickable
+          var rc = new THREE.Raycaster();
+          rc.setFromCamera(new THREE.Vector2(nx * 2 - 1, -(ny * 2 - 1)), camera);
+          var hits = rc.intersectObjects(assemblyGroup.children, true);
+          var sp = msSectionPlaneWorld();
+          for (var i = 0; i < hits.length; i++) {
+            var o = hits[i].object;
+            if (!o.isMesh || o.userData.msOverlay) continue;
+            if (o.userData.solidHidden) continue;
+            if (sp && sp.distanceToPoint(hits[i].point) < -0.02) continue;
+            var g = o;
+            while (g && g.parent && g.parent !== assemblyGroup) g = g.parent;
+            var part = null;
+            for (var j = 0; j < parts.length; j++) if (parts[j].group === g) { part = parts[j]; break; }
+            if (!part || !part.visible) continue;
+            var bf = o.userData.brepFaces;
+            var faceIdx = 0;
+            if (bf && hits[i].faceIndex != null) {
+              faceIdx = -1;
+              for (var fi = 0; fi < bf.length; fi++) {
+                if (hits[i].faceIndex >= bf[fi].first && hits[i].faceIndex <= bf[fi].last) { faceIdx = fi; break; }
+              }
+              if (faceIdx < 0) continue;
+            }
+            return {
+              kind: 'face', id: part.key + '|F|' + o.uuid + '|' + faceIdx,
+              part: part, mesh: o, faceIdx: faceIdx, tris: msFaceTris(o, faceIdx), bvh: null,
+              label: part.name + '・面' + (bf ? ' #' + (faceIdx + 1) : '') + (o.name ? '（' + o.name + '）' : '')
+            };
+          }
+          return null;
+        }
+        var msScratchV = null;
+        function msToScreen(part, pModel, rect) {
+          if (!msScratchV) msScratchV = new THREE.Vector3();
+          var v = msScratchV.set(pModel[0], pModel[1], pModel[2]);
+          part.rotGroup.localToWorld(v);
+          v.project(camera);
+          if (v.z > 1) return null;
+          return [rect.left + (v.x + 1) / 2 * rect.width, rect.top + (1 - v.y) / 2 * rect.height];
+        }
+        function msPickEdge(cx, cy, rect) {
+          var best = null;
+          parts.forEach(function (part) {
+            if (!part.visible) return;
+            var chains = msPartChains(part);
+            chains.forEach(function (ch, ci) {
+              var segs = ch.segs;
+              for (var i = 0; i + 5 < segs.length; i += 6) {
+                if (ch.src) {
+                  var sline = part.edges[ch.src[i / 6]];
+                  if (sline && sline.userData.mesh && sline.userData.mesh.userData.solidHidden) continue;
+                }
+                var pa = msToScreen(part, [segs[i], segs[i + 1], segs[i + 2]], rect);
+                if (!pa) continue;
+                var pb = msToScreen(part, [segs[i + 3], segs[i + 4], segs[i + 5]], rect);
+                if (!pb) continue;
+                var r = msPtSeg([cx, cy, 0], [pa[0], pa[1], 0], [pb[0], pb[1], 0]);
+                var d = Math.sqrt(r.d2);
+                if (!best || d < best.px) {
+                  best = {
+                    px: d,
+                    el: {
+                      kind: 'edge', id: part.key + '|E|' + ci, part: part, segs: segs,
+                      label: part.name + '・辺（長さ ' + fmt(ch.length, 1) + ' mm）'
+                    }
+                  };
+                }
+              }
+            });
+          });
+          return best;
+        }
+        function msDisposeObj(obj) {
+          obj.traverse(function (o) {
+            if (o.geometry) o.geometry.dispose();
+            if (o.material) o.material.dispose();
+          });
+          if (obj.parent) obj.parent.remove(obj);
+        }
+        function msHighlight(el, color) {
+          var obj;
+          if (el.kind === 'face') {
+            var geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.BufferAttribute(el.tris.slice(), 3));
+            obj = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+              color: color, transparent: true, opacity: 0.45, depthWrite: false,
+              side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2
+            }));
+          } else {
+            var geo2 = new THREE.BufferGeometry();
+            geo2.setAttribute('position', new THREE.BufferAttribute(el.segs.slice(), 3));
+            obj = new THREE.LineSegments(geo2, new THREE.LineBasicMaterial({ color: color, transparent: true, opacity: 0.95 }));
+          }
+          obj.userData.msOverlay = true;
+          obj.renderOrder = 5;
+          el.part.rotGroup.add(obj);
+          measure.overlays.push(obj);
+        }
+        // Model point -> assemblyGroup-local point in the DESIGN position
+        // (rotGroup rotation only; the part's explode offset is excluded).
+        function msToAssembly(pModel) {
+          var v = new THREE.Vector3(pModel[0], pModel[1], pModel[2]);
+          v.applyEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
+          return v;
+        }
+        function msShowResult(res) {
+          if (measure.group) { msDisposeObj(measure.group); measure.group = null; }
+          var g = new THREE.Group();
+          var pa = msToAssembly(res.pa), pb = msToAssembly(res.pb);
+          var box = assemblyBaseBox();
+          var diag = box ? box.getSize(new THREE.Vector3()).length() : 100;
+          var r = Math.max(diag * 0.008, 0.3);
+          [pa, pb].forEach(function (p, i) {
+            var s = new THREE.Mesh(
+              new THREE.SphereGeometry(r, 18, 12),
+              new THREE.MeshBasicMaterial({ color: i === 0 ? MS_COL1 : MS_COL2 }));
+            s.position.copy(p);
+            s.userData.msOverlay = true;
+            g.add(s);
+          });
+          var dir = pb.clone().sub(pa);
+          var len = dir.length();
+          if (len > 1e-9) {
+            var cyl = new THREE.Mesh(
+              new THREE.CylinderGeometry(r * 0.35, r * 0.35, len, 10, 1, true),
+              new THREE.MeshBasicMaterial({ color: 0xf2f2f2 }));
+            cyl.position.copy(pa).addScaledVector(dir, 0.5);
+            cyl.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+            cyl.userData.msOverlay = true;
+            g.add(cyl);
+          }
+          assemblyGroup.add(g);
+          measure.group = g;
+          measure.anchor = pa.clone().add(pb).multiplyScalar(0.5);
+          measureApplyPlanes(msCurrentPlanes());
+        }
+        // Floating readout in the 3D view: follows the measurement midpoint.
+        function msUpdateLabel() {
+          if (!measure.result || !measure.anchor) { msEls.label.hidden = true; return; }
+          var v = measure.anchor.clone();
+          assemblyGroup.localToWorld(v);
+          v.project(camera);
+          if (v.z > 1 || v.z < -1) { msEls.label.hidden = true; return; }
+          var r = canvas.getBoundingClientRect();
+          msEls.label.style.left = ((v.x + 1) / 2 * r.width) + 'px';
+          msEls.label.style.top = ((1 - v.y) / 2 * r.height) + 'px';
+          msEls.label.hidden = false;
+        }
+        function msCurrentPlanes() {
+          var found = [];
+          parts.forEach(function (p) {
+            p.rotGroup.traverse(function (o) {
+              if (!found.length && o.isMesh && o.material && o.material.clippingPlanes) found = o.material.clippingPlanes;
+            });
+          });
+          return found;
+        }
+        function measureApplyPlanes(planes) {
+          if (!measure.group) return;
+          measure.group.traverse(function (o) {
+            if (o.material) o.material.clippingPlanes = planes;
+          });
+        }
+        function msRenderPanel() {
+          msEls.el1.textContent = '1つ目： ' + (measure.sel[0] ? measure.sel[0].label : '未選択');
+          msEls.el2.textContent = '2つ目： ' + (measure.sel[1] ? measure.sel[1].label : '未選択');
+          var res = measure.result;
+          msEls.resultBox.hidden = !res;
+          if (!res) { msEls.label.hidden = true; return; }
+          msEls.label.innerHTML = '<div class="ms-big mono">' + fmt(Math.sqrt(res.d2), 3) + ' mm</div>'
+            + '<div class="ms-sub mono">ΔX ' + fmt(Math.abs(res.pb[0] - res.pa[0]), 2)
+            + ' · ΔY ' + fmt(Math.abs(res.pb[1] - res.pa[1]), 2)
+            + ' · ΔZ ' + fmt(Math.abs(res.pb[2] - res.pa[2]), 2) + '</div>';
+          msEls.dist.textContent = fmt(Math.sqrt(res.d2), 3) + ' mm';
+          msEls.dx.textContent = fmt(Math.abs(res.pb[0] - res.pa[0]), 3) + ' mm';
+          msEls.dy.textContent = fmt(Math.abs(res.pb[1] - res.pa[1]), 3) + ' mm';
+          msEls.dz.textContent = fmt(Math.abs(res.pb[2] - res.pa[2]), 3) + ' mm';
+          msEls.pts.textContent = '最近接点 P1 (' + fmt(res.pa[0], 2) + ', ' + fmt(res.pa[1], 2) + ', ' + fmt(res.pa[2], 2) + ')'
+            + ' / P2 (' + fmt(res.pb[0], 2) + ', ' + fmt(res.pb[1], 2) + ', ' + fmt(res.pb[2], 2) + ')'
+            + (res.d2 <= 1e-12 ? ' ※2つの要素は接触しています' : '');
+        }
+        function resetMeasureSelection() {
+          measure.sel = [];
+          measure.result = null;
+          measure.anchor = null;
+          measure.overlays.forEach(msDisposeObj);
+          measure.overlays = [];
+          if (measure.group) { msDisposeObj(measure.group); measure.group = null; }
+          if (msEls.sec) msRenderPanel();
+        }
+        function setMeasureMode(on) {
+          if (on && !parts.length) {
+            setStatus('モデルを読み込んでから計測してください。', '');
+            msEls.btn.setAttribute('aria-pressed', 'false');
+            return;
+          }
+          if (on && review.active) exitReview();
+          measure.active = on;
+          msEls.btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+          msEls.sec.hidden = !on;
+          resetMeasureSelection();
+          if (on) { setPaneTab('parts'); setStatus('計測モード： 面か辺をクリックして、1つ目を選んでください。', 'ok'); }
+        }
+        function msPick(e) {
+          var rect = canvas.getBoundingClientRect();
+          var nx = (e.clientX - rect.left) / rect.width;
+          var ny = (e.clientY - rect.top) / rect.height;
+          var edgeCand = msPickEdge(e.clientX, e.clientY, rect);
+          var el = null;
+          if (edgeCand && edgeCand.px <= 10) el = edgeCand.el;
+          else el = msPickFace(nx, ny);
+          if (!el) { setStatus('面も辺も見つかりませんでした。モデル上をクリックしてください。', ''); return; }
+          if (measure.sel.length && measure.sel[0].id === el.id) {
+            setStatus('同じ要素です。別の要素を選んでください。', '');
+            return;
+          }
+          if (measure.sel.length >= 2) resetMeasureSelection();
+          measure.sel.push(el);
+          msHighlight(el, measure.sel.length === 1 ? MS_COL1 : MS_COL2);
+          if (measure.sel.length === 1) {
+            msRenderPanel();
+            setStatus('1つ目： ' + el.label + '。2つ目を選んでください。', 'ok');
+            return;
+          }
+          var res = msCompute(measure.sel[0], measure.sel[1]);
+          measure.result = res;
+          msShowResult(res);
+          msRenderPanel();
+          setStatus('距離 ' + fmt(Math.sqrt(res.d2), 3) + ' mm（' + measure.sel[0].label + ' ↔ ' + measure.sel[1].label + '）', 'ok');
+        }
+        msEls.btn.addEventListener('click', function () { setMeasureMode(!measure.active); });
+        document.getElementById('ms-clear').addEventListener('click', function () {
+          resetMeasureSelection();
+          if (measure.active) setStatus('計測モード： 面か辺をクリックして、1つ目を選んでください。', 'ok');
+        });
+        canvas.addEventListener('pointerdown', function (e) {
+          if (!measure.active || review.active) return;
+          measure.downPos = [e.clientX, e.clientY];
+        });
+        canvas.addEventListener('pointerup', function (e) {
+          if (!measure.active || review.active || !measure.downPos) return;
+          var dx = e.clientX - measure.downPos[0], dy = e.clientY - measure.downPos[1];
+          measure.downPos = null;
+          if (dx * dx + dy * dy > 36) return;
+          if (e.pointerType === 'mouse' && e.button !== 0) return;
+          msPick(e);
+        });
+        document.addEventListener('keydown', function (e) {
+          if (!measure.active || e.key !== 'Escape') return;
+          var tag = document.activeElement && document.activeElement.tagName;
+          if (tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'SELECT') return;
+          setMeasureMode(false);
+        });
+
+        /* ================= boot ================= */
+        /* ================= review (screenshot annotation) ================= */
+        // Freeze the current view as a still, draw red-pen / arrow annotations
+        // on top, and export image + text as a set for pasting to an LLM.
+        // Arrow tips are raycast against the capture-time camera, and the hit
+        // part name + model coordinates (mm, STEP axes) go into the text.
+        var review = {
+          active: false, tool: 'pen',
+          shot: null, cam: null, sectionPlane: null,
+          strokes: [], notes: [], history: [],
+          draftStroke: null, draftArrow: null, pinDraft: null,
+          explodeVal: '0', precisionVal: 'standard', sectionVal: '1000', guardLock: false, savedSig: null, savedProject: null
+        };
+        var rv = {
+          layer: document.getElementById('review-layer'),
+          box: document.getElementById('review-box'),
+          shotCanvas: document.getElementById('review-shot'),
+          anno: document.getElementById('review-anno'),
+          sec: document.getElementById('sec-review'),
+          noteList: document.getElementById('note-list'),
+          noteEmpty: document.getElementById('note-empty'),
+          text: document.getElementById('review-text'),
+          btn: document.getElementById('mode-edit')
+        };
+        var RV_RED = '#e60012';
+        // Annotations take vivid colors in turn (first unused color wins),
+        // so each arrow / pin / pen stroke is identifiable at a glance and
+        // matches its badge in the note list. Colors live on the objects,
+        // so they persist across review exit / re-entry.
+        var RV_PALETTE = [
+          { c: '#e60012', name: '赤' },
+          { c: '#ff7a00', name: 'オレンジ' },
+          { c: '#f5b800', name: '黄' },
+          { c: '#00b04f', name: '緑' },
+          { c: '#00a0e9', name: '水色' },
+          { c: '#304ffe', name: '青' },
+          { c: '#a335ee', name: '紫' },
+          { c: '#ff2e88', name: 'ピンク' }
+        ];
+        function nextAnnoColor() {
+          var used = {};
+          review.strokes.forEach(function (s) { if (s.color) used[s.color] = true; });
+          review.notes.forEach(function (n) { if (n.color) used[n.color] = true; });
+          for (var i = 0; i < RV_PALETTE.length; i++) if (!used[RV_PALETTE[i].c]) return RV_PALETTE[i].c;
+          return RV_PALETTE[(review.strokes.length + review.notes.length) % RV_PALETTE.length].c;
+        }
+        function annoColorName(c) {
+          for (var i = 0; i < RV_PALETTE.length; i++) if (RV_PALETTE[i].c === c) return RV_PALETTE[i].name;
+          return '';
+        }
+        function ensureAnnoColors() {
+          // Backfill for annotations saved before colors existed, in the
+          // order they were drawn (history is chronological).
+          review.history.forEach(function (h) { if (h.obj && !h.obj.color) h.obj.color = nextAnnoColor(); });
+          review.strokes.forEach(function (s) { if (!s.color) s.color = nextAnnoColor(); });
+          review.notes.forEach(function (n) { if (!n.color) n.color = nextAnnoColor(); });
+        }
+
+        function setReviewTool(tool) {
+          review.tool = tool;
+          ['pen', 'arrow', 'pin'].forEach(function (t) {
+            document.getElementById('rv-' + t).setAttribute('aria-pressed', tool === t ? 'true' : 'false');
+          });
+        }
+
+        function reviewFit() {
+          if (!review.shot) return;
+          var lw = rv.layer.clientWidth, lh = rv.layer.clientHeight;
+          if (!lw || !lh) return;
+          var sa = review.shot.width / review.shot.height;
+          var w = lw, h = Math.round(lw / sa);
+          if (h > lh) { h = lh; w = Math.round(lh * sa); }
+          rv.box.style.width = w + 'px';
+          rv.box.style.height = h + 'px';
+        }
+
+        // Annotations live in frozen-frame coordinates, so they can only be
+        // restored when the model set, camera, explode and section all match
+        // the state they were captured in.
+        function reviewSignature() {
+          function r4(a) { return a.map(function (v) { return Math.round(v * 10000) / 10000; }); }
+          return JSON.stringify({
+            parts: parts.map(function (p) { return p.key + ':' + (p.visible ? 1 : 0); }).join(','),
+            cam: r4(camera.position.toArray()),
+            tgt: r4(controls.target.toArray()),
+            exp: document.getElementById('rng-explode').value,
+            rot: assemblyGroup ? assemblyGroup.quaternion.toArray().map(function (v) { return Math.round(v * 1000) / 1000; }).join(',') : '',
+            sec: [section.enabled ? 1 : 0, section.axis, section.t, section.flipped ? 1 : 0]
+          });
+        }
+
+        // Notes with a 3D hit are re-anchored on re-entry: the stored model
+        // point is reprojected through the new capture camera, and the arrow
+        // tail follows by the same screen-space delta. Pen strokes and
+        // off-model notes have no anchor and stay at their image position.
+        function reprojectNotes() {
+          var camDir = new THREE.Vector3();
+          review.cam.getWorldDirection(camDir);
+          review.notes.forEach(function (n) {
+            if (!n.hit) return;
+            var part = null;
+            for (var j = 0; j < parts.length; j++) if (parts[j].name === n.hit.partName) { part = parts[j]; break; }
+            if (!part) return;
+            part.rotGroup.updateWorldMatrix(true, false);
+            var wp = part.rotGroup.localToWorld(new THREE.Vector3(n.hit.point[0], n.hit.point[1], n.hit.point[2]));
+            if (wp.clone().sub(review.cam.position).dot(camDir) <= 0) return; // behind the camera
+            var v = wp.project(review.cam);
+            var nx = v.x / 2 + 0.5, ny = -v.y / 2 + 0.5;
+            if (Math.abs(nx) > 2 || Math.abs(ny) > 2) return; // far off-screen: keep the old spot
+            var dx = nx - n.to[0], dy = ny - n.to[1];
+            if (Math.abs(dx) < 0.0005 && Math.abs(dy) < 0.0005) return;
+            n.to = [nx, ny];
+            n.from = [n.from[0] + dx, n.from[1] + dy];
+          });
+        }
+
+        function enterReview() {
+          if (review.active) return;
+          if (!parts.length) { showToast('モデルを読み込んでからレビューできます。'); return; }
+          if (measure.active) setMeasureMode(false);
+          if (els.busy.classList.contains('show')) { showToast('読み込み中はレビューできません。'); return; }
+          var hasSaved = !!(review.notes.length || review.strokes.length);
+          if (hasSaved && review.savedProject && parts[0].project !== review.savedProject) {
+            // Annotations belong to another project: start clean.
+            review.strokes = []; review.notes = []; review.history = [];
+            hasSaved = false;
+          }
+          if (hasSaved && review.shot && reviewSignature() === review.savedSig) {
+            rv.shotCanvas.width = review.shot.width; rv.shotCanvas.height = review.shot.height;
+            rv.shotCanvas.getContext('2d').drawImage(review.shot, 0, 0);
+            rv.anno.width = review.shot.width; rv.anno.height = review.shot.height;
+            rv.layer.hidden = false;
+            reviewFit();
+            rv.sec.hidden = false;
+            rv.text.hidden = true;
+            review.active = true;
+            setPaneTab('notes');
+            rv.btn.setAttribute('aria-pressed', 'true');
+            setReviewTool('pen');
+            renderNoteList();
+            reviewRedraw();
+            setStatus('レビュー中です。前回の注釈を復元しました。', 'ok');
+            return;
+          }
+          // One synchronous frame, then read the drawing buffer back.
+          renderer.render(scene, camera);
+          if (showAxes && gizmoScene) renderGizmo();
+          var shot = document.createElement('canvas');
+          shot.width = canvas.width; shot.height = canvas.height;
+          shot.getContext('2d').drawImage(canvas, 0, 0);
+          review.shot = shot;
+          review.cam = camera.clone();
+          // If section clipping is on, remember its world-space plane so
+          // reviewPick can ignore geometry the cut has removed.
+          review.sectionPlane = null;
+          if (section.enabled) {
+            for (var pi = 0; pi < parts.length && !review.sectionPlane; pi++) {
+              parts[pi].rotGroup.traverse(function (o) {
+                if (!review.sectionPlane && o.isMesh && o.material && o.material.clippingPlanes && o.material.clippingPlanes.length) {
+                  review.sectionPlane = o.material.clippingPlanes[0].clone();
+                }
+              });
+            }
+          }
+          review.explodeVal = document.getElementById('rng-explode').value;
+          review.precisionVal = document.getElementById('sel-precision').value;
+          review.sectionVal = document.getElementById('rng-section').value;
+          review.guardLock = false;
+          if (!hasSaved) { review.strokes = []; review.notes = []; review.history = []; }
+          review.draftStroke = null; review.draftArrow = null;
+          rv.shotCanvas.width = shot.width; rv.shotCanvas.height = shot.height;
+          rv.shotCanvas.getContext('2d').drawImage(shot, 0, 0);
+          rv.anno.width = shot.width; rv.anno.height = shot.height;
+          rv.layer.hidden = false;
+          reviewFit();
+          rv.sec.hidden = false;
+          rv.text.hidden = true;
+          review.active = true;
+          setPaneTab('notes');
+          rv.btn.setAttribute('aria-pressed', 'true');
+          setReviewTool('pen');
+          if (hasSaved) reprojectNotes();
+          renderNoteList();
+          reviewRedraw();
+          review.savedSig = reviewSignature();
+          review.savedProject = parts.length ? parts[0].project : null;
+          setStatus(hasSaved
+            ? 'レビュー中です。前回の注釈を復元しました（矢印・ピンは今の視点に合わせて再配置）。'
+            : 'レビュー中です。矢印やピンで指して、注釈欄に書いてください。', 'ok');
+        }
+
+        function exitReview() {
+          if (!review.active) return;
+          review.active = false;
+          setPaneTab('parts');
+          // Annotations (and the frozen frame) are kept, so re-entering with
+          // the same model and view restores them. Discarding is explicit:
+          // 全消し inside review, or starting over after a state change.
+          review.draftStroke = null; review.draftArrow = null; review.pinDraft = null;
+          reviewDragId = null;
+          rv.layer.hidden = true;
+          rv.sec.hidden = false; // the list stays readable in the 注釈 tab after leaving review mode
+          rv.text.hidden = true;
+          rv.btn.setAttribute('aria-pressed', 'false');
+          setStatus((review.notes.length || review.strokes.length)
+            ? 'レビューを終了しました。注釈は保持されています（入ると復元されます）。'
+            : 'レビューを終了しました。', '');
+        }
+
+        function confirmExitReview() {
+          exitReview();
+        }
+
+        function drawStrokePath(ctx, pts, W, H, lw) {
+          if (!pts.length) return;
+          if (pts.length === 1) {
+            ctx.beginPath();
+            ctx.arc(pts[0][0] * W, pts[0][1] * H, lw / 2, 0, Math.PI * 2);
+            ctx.fill();
+            return;
+          }
+          ctx.lineWidth = lw;
+          ctx.beginPath();
+          ctx.moveTo(pts[0][0] * W, pts[0][1] * H);
+          for (var i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0] * W, pts[i][1] * H);
+          ctx.stroke();
+        }
+
+        function drawArrowShape(ctx, n, num, W, H, lw) {
+          var col = n.color || RV_RED;
+          ctx.strokeStyle = col; ctx.fillStyle = col;
+          var x1 = n.from[0] * W, y1 = n.from[1] * H;
+          var x2 = n.to[0] * W, y2 = n.to[1] * H;
+          if (!n.pin) {
+            var ang = Math.atan2(y2 - y1, x2 - x1);
+            var head = lw * 4.2;
+            ctx.lineWidth = lw;
+            ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(x2, y2);
+            ctx.lineTo(x2 - head * Math.cos(ang - 0.42), y2 - head * Math.sin(ang - 0.42));
+            ctx.lineTo(x2 - head * Math.cos(ang + 0.42), y2 - head * Math.sin(ang + 0.42));
+            ctx.closePath(); ctx.fill();
+          }
+          var bx = n.pin ? x2 : x1, by = n.pin ? y2 : y1;
+          var r = lw * 3.4;
+          ctx.beginPath(); ctx.arc(bx, by, r, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.font = '700 ' + Math.round(r * 1.15) + 'px system-ui, sans-serif';
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText(String(num), bx, by + r * 0.05);
+          ctx.fillStyle = col;
+        }
+
+        function reviewRedraw() {
+          rv.text.hidden = true; // any annotation change invalidates the fallback text
+          var c = rv.anno, ctx = c.getContext('2d');
+          var W = c.width, H = c.height;
+          if (!W || !H) return;
+          ctx.clearRect(0, 0, W, H);
+          ensureAnnoColors();
+          ctx.strokeStyle = RV_RED; ctx.fillStyle = RV_RED;
+          ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+          var lw = Math.max(2, W * 0.0032);
+          review.strokes.forEach(function (s) {
+            ctx.strokeStyle = s.color || RV_RED; ctx.fillStyle = s.color || RV_RED;
+            drawStrokePath(ctx, s.pts, W, H, lw);
+          });
+          if (review.draftStroke) {
+            ctx.strokeStyle = review.draftStroke.color || RV_RED; ctx.fillStyle = review.draftStroke.color || RV_RED;
+            drawStrokePath(ctx, review.draftStroke, W, H, lw);
+          }
+          var arrows = review.notes.slice();
+          if (review.draftArrow) arrows.push(review.draftArrow);
+          arrows.forEach(function (n, i) { drawArrowShape(ctx, n, i + 1, W, H, lw); });
+        }
+
+        function placePin(p) {
+          var note = { from: p, to: p, pin: true, text: '', color: nextAnnoColor(), hit: reviewPick(p[0], p[1]) };
+          review.notes.push(note);
+          review.history.push({ kind: 'note', obj: note });
+          renderNoteList();
+          reviewRedraw();
+          var tas = rv.noteList.querySelectorAll('textarea');
+          if (tas.length) { var lt = tas[tas.length - 1]; setTimeout(function () { lt.focus(); }, 0); }
+        }
+
+        function reviewPick(nx, ny) {
+          if (!review.cam || !assemblyGroup) return null;
+          var rc = new THREE.Raycaster();
+          rc.setFromCamera(new THREE.Vector2(nx * 2 - 1, -(ny * 2 - 1)), review.cam);
+          var hits = rc.intersectObjects(assemblyGroup.children, true);
+          for (var i = 0; i < hits.length; i++) {
+            var o = hits[i].object;
+            if (!o.isMesh) continue;
+            if (o.userData.solidHidden) continue;
+            if (review.sectionPlane && review.sectionPlane.distanceToPoint(hits[i].point) < -0.02) continue;
+            var g = o;
+            while (g && g.parent && g.parent !== assemblyGroup) g = g.parent;
+            var part = null;
+            for (var j = 0; j < parts.length; j++) if (parts[j].group === g) { part = parts[j]; break; }
+            if (!part || !part.visible) continue;
+            var mp = part.rotGroup.worldToLocal(hits[i].point.clone());
+            return { partName: part.name, solidName: o.name || '', point: [mp.x, mp.y, mp.z] };
+          }
+          return null;
+        }
+
+        function renderNoteList() {
+          ensureAnnoColors();
+          var nb = document.getElementById('ptab-notes-badge');
+          var nCount = review.notes.length + review.strokes.length;
+          nb.hidden = !nCount;
+          nb.textContent = nCount;
+          var host = rv.noteList;
+          host.innerHTML = '';
+          rv.noteEmpty.style.display = (review.notes.length || review.strokes.length) ? 'none' : '';
+          review.notes.forEach(function (n, i) {
+            var row = document.createElement('div');
+            row.className = 'note-row';
+            var head = document.createElement('div');
+            head.className = 'note-head';
+            var badge = document.createElement('span');
+            badge.className = 'note-badge'; badge.textContent = String(i + 1);
+            badge.style.background = n.color || RV_RED;
+            var meta = document.createElement('span');
+            meta.className = 'note-meta mono';
+            if (n.hit) {
+              meta.textContent = n.hit.partName + ' (' + fmt(n.hit.point[0], 0) + ', ' + fmt(n.hit.point[1], 0) + ', ' + fmt(n.hit.point[2], 0) + ')';
+              meta.title = n.hit.partName + (n.hit.solidName ? ' / ' + n.hit.solidName : '')
+                + ' モデル座標 X ' + fmt(n.hit.point[0], 1) + ' / Y ' + fmt(n.hit.point[1], 1) + ' / Z ' + fmt(n.hit.point[2], 1) + ' mm';
+            } else {
+              meta.textContent = 'モデル外';
+              meta.title = n.pin ? '指定位置はモデルに当たっていません' : '矢印の先端はモデルに当たっていません';
+            }
+            var del = document.createElement('button');
+            del.type = 'button'; del.className = 'mini'; del.textContent = '削除';
+            del.addEventListener('click', function (ev) {
+              ev.stopPropagation();
+              var k = review.notes.indexOf(n);
+              if (k >= 0) review.notes.splice(k, 1);
+              review.history = review.history.filter(function (h) { return h.obj !== n; });
+              renderNoteList();
+              reviewRedraw();
+            });
+            head.appendChild(badge); head.appendChild(meta); head.appendChild(del);
+            var ta = document.createElement('textarea');
+            ta.className = 'note-text'; ta.rows = 2;
+            ta.placeholder = '注釈を書く（例: ここの肉厚を 0.5mm 増やして）';
+            ta.value = n.text || '';
+            ta.addEventListener('input', function () { n.text = ta.value; });
+            row.appendChild(head); row.appendChild(ta);
+            host.appendChild(row);
+          });
+          review.strokes.forEach(function (s, i) {
+            var row = document.createElement('div');
+            row.className = 'note-row';
+            var head = document.createElement('div');
+            head.className = 'note-head';
+            var badge = document.createElement('span');
+            badge.className = 'note-badge'; badge.textContent = 'ペ';
+            badge.style.background = s.color || RV_RED;
+            badge.title = 'ペン描画';
+            var meta = document.createElement('span');
+            meta.className = 'note-meta';
+            meta.textContent = 'ペン描画 ' + (i + 1);
+            var del = document.createElement('button');
+            del.type = 'button'; del.className = 'mini'; del.textContent = '削除';
+            del.addEventListener('click', function (ev) {
+              ev.stopPropagation();
+              var k = review.strokes.indexOf(s);
+              if (k >= 0) review.strokes.splice(k, 1);
+              review.history = review.history.filter(function (h) { return h.obj !== s; });
+              renderNoteList();
+              reviewRedraw();
+            });
+            head.appendChild(badge); head.appendChild(meta); head.appendChild(del);
+            var ta = document.createElement('textarea');
+            ta.className = 'note-text'; ta.rows = 2;
+            ta.placeholder = 'コメントを書く（任意）';
+            ta.value = s.text || '';
+            ta.addEventListener('input', function () { s.text = ta.value; });
+            row.appendChild(head); row.appendChild(ta);
+            host.appendChild(row);
+          });
+        }
+
+        function reviewPoint(e) {
+          var r = rv.anno.getBoundingClientRect();
+          return [
+            Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)),
+            Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))
+          ];
+        }
+        var reviewDragId = null;
+        rv.anno.addEventListener('pointerdown', function (e) {
+          if (!review.active || reviewDragId !== null) return;
+          if (e.pointerType === 'mouse' && e.button !== 0) return;
+          reviewDragId = e.pointerId;
+          rv.anno.setPointerCapture(e.pointerId);
+          var p = reviewPoint(e);
+          if (review.tool === 'pin') { review.pinDraft = p; e.preventDefault(); return; }
+          if (review.tool === 'pen') { review.draftStroke = [p]; review.draftStroke.color = nextAnnoColor(); }
+          else review.draftArrow = { from: p, to: p, color: nextAnnoColor() };
+          reviewRedraw();
+          e.preventDefault();
+        });
+        rv.anno.addEventListener('pointermove', function (e) {
+          if (reviewDragId !== e.pointerId) return;
+          var p = reviewPoint(e);
+          if (review.pinDraft) {
+            if (Math.abs(p[0] - review.pinDraft[0]) + Math.abs(p[1] - review.pinDraft[1]) > 0.012) review.pinDraft = null;
+            return;
+          }
+          if (review.draftStroke) {
+            var last = review.draftStroke[review.draftStroke.length - 1];
+            if (Math.abs(p[0] - last[0]) + Math.abs(p[1] - last[1]) > 0.002) review.draftStroke.push(p);
+          } else if (review.draftArrow) {
+            review.draftArrow.to = p;
+          }
+          reviewRedraw();
+        });
+        function reviewPointerEnd(e) {
+          if (reviewDragId !== e.pointerId) return;
+          reviewDragId = null;
+          if (review.pinDraft) {
+            var pd = review.pinDraft;
+            review.pinDraft = null;
+            placePin(pd);
+            return;
+          }
+          var pEnd = reviewPoint(e); // finalize at the release position, not the last move
+          if (review.draftStroke) review.draftStroke.push(pEnd);
+          else if (review.draftArrow) review.draftArrow.to = pEnd;
+          if (review.draftStroke) {
+            var s = { pts: review.draftStroke, text: '', color: review.draftStroke.color || nextAnnoColor() };
+            review.draftStroke = null;
+            review.strokes.push(s);
+            review.history.push({ kind: 'stroke', obj: s });
+            renderNoteList();
+          } else if (review.draftArrow) {
+            var a = review.draftArrow;
+            review.draftArrow = null;
+            var dx = a.to[0] - a.from[0], dy = a.to[1] - a.from[1];
+            if (Math.sqrt(dx * dx + dy * dy) >= 0.015) {
+              var note = { from: a.from, to: a.to, text: '', color: a.color || nextAnnoColor(), hit: reviewPick(a.to[0], a.to[1]) };
+              review.notes.push(note);
+              review.history.push({ kind: 'note', obj: note });
+              renderNoteList();
+              var tas = rv.noteList.querySelectorAll('textarea');
+              if (tas.length) { var lastTa = tas[tas.length - 1]; setTimeout(function () { lastTa.focus(); }, 0); }
+            }
+          }
+          reviewRedraw();
+        }
+        rv.anno.addEventListener('pointerup', reviewPointerEnd);
+        function reviewPointerDiscard(e) {
+          if (reviewDragId !== e.pointerId) return;
+          reviewDragId = null;
+          review.draftStroke = null; review.draftArrow = null; review.pinDraft = null;
+          reviewRedraw();
+        }
+        rv.anno.addEventListener('pointercancel', reviewPointerDiscard);
+        rv.anno.addEventListener('lostpointercapture', reviewPointerDiscard);
+
+        function reviewUndo() {
+          var h = review.history.pop();
+          if (!h) return;
+          var arr = h.kind === 'stroke' ? review.strokes : review.notes;
+          var k = arr.indexOf(h.obj);
+          if (k >= 0) arr.splice(k, 1);
+          renderNoteList();
+          reviewRedraw();
+        }
+
+        function reviewComposite() {
+          return new Promise(function (res) {
+            var out = document.createElement('canvas');
+            out.width = review.shot.width; out.height = review.shot.height;
+            var ctx = out.getContext('2d');
+            ctx.drawImage(review.shot, 0, 0);
+            ctx.drawImage(rv.anno, 0, 0);
+            if (out.toBlob) out.toBlob(function (b) { res(b); }, 'image/png');
+            else res(null);
+          });
+        }
+        function reviewStamp() {
+          var d = new Date();
+          function p2(n) { return (n < 10 ? '0' : '') + n; }
+          return d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + '-' + p2(d.getHours()) + p2(d.getMinutes()) + p2(d.getSeconds());
+        }
+        function reviewFileName() {
+          var proj = parts.length ? parts[0].project : 'model';
+          return 'review-' + proj + '-' + reviewStamp() + '.png';
+        }
+        function downloadBlob(b, name) {
+          var a = document.createElement('a');
+          a.href = URL.createObjectURL(b);
+          a.download = name;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+        }
+        function saveReviewImage() {
+          reviewComposite().then(function (b) {
+            if (b) { downloadBlob(b, reviewFileName()); showToast('PNGを保存しました。', true); }
+            else showToast('画像の生成に失敗しました。');
+          });
+        }
+        function copyReviewImage() {
+          var blobP = reviewComposite();
+          function fallback() {
+            blobP.then(function (b) {
+              if (b) { downloadBlob(b, reviewFileName()); showToast('コピーできなかったので PNG で保存しました。', true); }
+              else showToast('画像の生成に失敗しました。');
+            });
+          }
+          if (navigator.clipboard && window.ClipboardItem) {
+            try {
+              navigator.clipboard.write([new ClipboardItem({ 'image/png': blobP })]).then(function () {
+                showToast('画像をコピーしました。チャットに貼れます。', true);
+              }, fallback);
+            } catch (e) { fallback(); }
+          } else fallback();
+        }
+
+        function buildReviewText() {
+          var lines = [];
+          lines.push('STEPレビュー（' + (parts.length ? parts[0].project : '') + '）');
+          lines.push('ファイル: ' + parts.map(function (p) { return p.name; }).join(' / '));
+          lines.push('');
+          if (!review.notes.length) lines.push('（矢印の注釈なし）');
+          review.notes.forEach(function (n, i) {
+            var cn = annoColorName(n.color);
+            lines.push((i + 1) + '. ' + (cn ? '[' + cn + '] ' : '') + (n.text && n.text.trim() ? n.text.trim() : '（テキスト未記入）'));
+            var pos = '画像位置: 左 ' + Math.round(n.to[0] * 100) + '% / 上 ' + Math.round(n.to[1] * 100) + '%';
+            if (n.hit) {
+              lines.push('   対象: ' + n.hit.partName + (n.hit.solidName ? '（' + n.hit.solidName + '）' : '')
+                + ' モデル座標 ≈ X ' + fmt(n.hit.point[0], 1) + ' / Y ' + fmt(n.hit.point[1], 1) + ' / Z ' + fmt(n.hit.point[2], 1) + ' mm');
+              lines.push('   ' + pos);
+            } else {
+              lines.push('   対象: モデル外（' + pos + '）');
+            }
+          });
+          var penComments = [];
+          review.strokes.forEach(function (s, i) {
+            if (s.text && s.text.trim()) {
+              var scn = annoColorName(s.color);
+              penComments.push('- ペン描画 ' + (i + 1) + (scn ? '（' + scn + '）' : '') + ': ' + s.text.trim());
+            }
+          });
+          if (penComments.length) {
+            lines.push('', 'ペン描画へのコメント:');
+            penComments.forEach(function (c) { lines.push(c); });
+          }
+          if (review.strokes.length) lines.push('', 'ペンによる描画あり（画像参照）');
+          return lines.join('\n');
+        }
+        function copyReviewText() {
+          var t = buildReviewText();
+          function fallback() {
+            rv.text.hidden = false;
+            rv.text.value = t;
+            rv.text.select();
+            showToast('テキスト欄を表示しました。選ばれている範囲をコピーしてください。', true);
+          }
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(t).then(function () {
+              rv.text.hidden = true;
+              showToast('テキストをコピーしました。', true);
+            }, fallback);
+          } else fallback();
+        }
+
+        rv.btn.addEventListener('click', function () {
+          if (review.active) confirmExitReview();
+          else enterReview();
+        });
+        // Floating mode switch at the stage's top-left. The edit button IS
+        // the review toggle (rv.btn points at it); both buttons' pressed
+        // states follow the aria-pressed that enter/exitReview set on it.
+        // While reviewing, the bar slides down below the (centered) review
+        // bar so the two never overlap, at any stage width.
+        var modeBarEl = document.querySelector('.mode-bar');
+        var modeRotateBtn = document.getElementById('mode-rotate');
+        var modeEditBtn = document.getElementById('mode-edit');
+        function setPressed(el, on) {
+          var v = on ? 'true' : 'false';
+          if (el.getAttribute('aria-pressed') !== v) el.setAttribute('aria-pressed', v);
+        }
+        function placeModeBar() {
+          modeBarEl.style.top = '';
+          if (!review.active) return;
+          var bar = document.querySelector('.review-bar');
+          if (!bar) return;
+          // Only slide down when the centered review bar would actually
+          // reach the mode bar (narrow stages); on desktop they coexist.
+          var br = bar.getBoundingClientRect();
+          var mr = modeBarEl.getBoundingClientRect();
+          if (br.left < mr.right + 6) {
+            modeBarEl.style.top = (10 + bar.offsetHeight + 6) + 'px';
+          }
+        }
+        function syncModeBar() {
+          setPressed(modeRotateBtn, !review.active);
+          setPressed(modeEditBtn, review.active);
+          placeModeBar();
+        }
+        new MutationObserver(syncModeBar).observe(rv.btn, { attributes: true, attributeFilter: ['aria-pressed'] });
+        syncModeBar();
+        modeRotateBtn.addEventListener('click', function () {
+          if (review.active) confirmExitReview();
+          if (measure.active) setMeasureMode(false);
+        });
+        document.getElementById('rv-pen').addEventListener('click', function () { setReviewTool('pen'); });
+        document.getElementById('rv-arrow').addEventListener('click', function () { setReviewTool('arrow'); });
+        document.getElementById('rv-pin').addEventListener('click', function () { setReviewTool('pin'); });
+        document.getElementById('rv-undo').addEventListener('click', reviewUndo);
+        document.getElementById('rv-clear').addEventListener('click', function () {
+          if (!review.notes.length && !review.strokes.length) return;
+          if (!window.confirm('注釈をすべて消しますか？')) return;
+          review.strokes = []; review.notes = []; review.history = [];
+          renderNoteList();
+          reviewRedraw();
+        });
+        document.getElementById('rv-copy-img').addEventListener('click', copyReviewImage);
+        document.getElementById('rv-save-img').addEventListener('click', saveReviewImage);
+        document.getElementById('rv-copy-text').addEventListener('click', copyReviewText);
+        document.getElementById('rv-exit').addEventListener('click', confirmExitReview);
+        document.addEventListener('keydown', function (e) {
+          if (!review.active || e.key !== 'Escape') return;
+          var tag = document.activeElement && document.activeElement.tagName;
+          if (tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'SELECT') return;
+          confirmExitReview();
+        });
+        // Anything that changes the model invalidates the frozen frame.
+        // Capture-phase guard: with annotations present, confirm first and
+        // stop the change entirely when declined (restoring control state).
+        function reviewGuard(e) {
+          if (!review.active) return;
+          var t = e.target;
+          var hit = false, restore = null;
+          if (e.type === 'click' && t === document.getElementById('btn-load')) {
+            hit = checkedFiles().length > 0;
+          } else if (e.type === 'change' && t === document.getElementById('sel-precision')) {
+            hit = true;
+            restore = function () { t.value = review.precisionVal; };
+          } else if (e.type === 'input' && t === document.getElementById('rng-explode')) {
+            hit = true;
+            restore = function () { t.value = review.explodeVal; };
+          } else if (e.type === 'click' && t.closest && t.closest('#btn-rot-l, #btn-rot-r, #btn-rot-f, #btn-rot-b')) {
+            hit = true; // model rotation changes what the frozen frame shows
+          } else if (e.type === 'click' && els.secParts.contains(t) && t.closest && t.closest('button.mini')) {
+            hit = true; // part visibility toggle / remove
+          } else if (els.secSection.contains(t) && (e.type === 'click' || e.type === 'input' || e.type === 'change')) {
+            hit = true;
+            if (t.type === 'checkbox') restore = function () { t.checked = !t.checked; };
+            else if (t === document.getElementById('rng-section')) restore = function () { t.value = review.sectionVal; };
+          }
+          if (!hit) return;
+          if (!review.notes.length && !review.strokes.length) { exitReview(); return; }
+          if (review.guardLock) {
+            e.stopPropagation(); e.preventDefault();
+            if (restore) restore();
+            return;
+          }
+          if (window.confirm('モデルが変わるためレビューを終了します。注釈は破棄されます。よろしいですか？')) {
+            exitReview();
+            return;
+          }
+          review.guardLock = true; // one confirm per drag, not per input event
+          e.stopPropagation(); e.preventDefault();
+          if (restore) restore();
+        }
+        ['click', 'change', 'input'].forEach(function (ty) {
+          document.addEventListener(ty, reviewGuard, true);
+        });
+        document.addEventListener('pointerup', function () { review.guardLock = false; }, true);
+        window.addEventListener('resize', function () { if (review.active) { reviewFit(); placeModeBar(); } });
+
+        function boot() {
+          initThree();
+          fetch('build.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (b) {
+            document.getElementById('spec-build').textContent = b.builtAt || '—';
+          }).catch(function () { /* stamp is informational only */ });
+          fetchManifest().then(function (m) {
+            manifest = m;
+            manifestUpdatedAt = m.updatedAt;
+            renderProjectSelect();
+            var q = new URLSearchParams(window.location.search);
+            var p = q.get('p');
+            var files = q.getAll('f');
+            if (p && manifest.projects[p]) {
+              els.project.value = p;
+              renderFileList();
+              var wanted = files.filter(function (f) {
+                return (manifest.projects[p].files || []).some(function (e) { return e.name === f; });
+              });
+              if (wanted.length) {
+                els.fileList.querySelectorAll('input[type="checkbox"]').forEach(function (cb) {
+                  cb.checked = wanted.indexOf(cb.value) >= 0;
+                });
+                loadFiles(p, wanted);
+                if (q.get('review') === '1') {
+                  // Arrived from photo mode's 編集 button: enter review once
+                  // the requested files have finished loading.
+                  var rvTries = 0;
+                  var rvIv = setInterval(function () {
+                    rvTries++;
+                    if (parts.length && !els.busy.classList.contains('show')) { clearInterval(rvIv); enterReview(); }
+                    else if (rvTries > 120) clearInterval(rvIv);
+                  }, 500);
+                }
+                return;
+              }
+            }
+            setStatus('プロジェクトとファイルを選んで「読み込む」を押してください。', '');
+          }).catch(function () {
+            setStatus('棚の情報（manifest.json）を取得できませんでした。サーバの状態を確認してください。', '');
+            showToast('manifest.json を取得できませんでした。');
+          });
+        }
+        boot();
+      })();
+    </script>
+  </body>
+</html>
